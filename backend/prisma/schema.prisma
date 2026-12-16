@@ -261,3 +261,15 @@ model QuoteItem {
   quantity    Int
   imageUrl    String?
 }
+
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  module     String
+  action     String
+  status     String   @default("SUCCESS")
+  durationMs Int      @default(0)
+  details    String?
+  metadata   String?
+  createdAt  DateTime @default(now())
+}
