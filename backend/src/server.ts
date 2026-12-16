@@ -2,7 +2,7 @@ import Fastify, { FastifyRequest, FastifyReply } from 'fastify';
 import cors from '@fastify/cors';
 import jwt from '@fastify/jwt';
 import bcrypt from 'bcryptjs';
-import { PrismaClient, PaymentMethod, SubOrderStatus, UserRole } from '@prisma/client';
+import { PrismaClient, PaymentMethod, SubOrderStatus, UserRole, VehicleCategory } from '@prisma/client';
 import { simulateMultiStoreCart, CartItemInput } from './services/checkoutService';
 import 'dotenv/config';
 
@@ -18,11 +18,10 @@ app.register(jwt, {
   secret: process.env.JWT_SECRET || 'construtor_mvp_super_secret_key_2026',
 });
 
-// Middleware de verificação de token
 async function authenticate(request: FastifyRequest, reply: FastifyReply) {
   try {
     await request.jwtVerify();
-  } catch (err) {
+  } catch {
     return reply.status(401).send({ error: 'Não autorizado. Faça login para continuar.' });
   }
 }
@@ -76,7 +75,7 @@ app.post('/auth/register', async (request, reply) => {
                 address: storeData.address,
                 latitude: storeData.latitude ?? -23.48,
                 longitude: storeData.longitude ?? -46.65,
-                approved: true, // Auto-aprovado no MVP para agilizar testes
+                approved: false, // Aguarda aprovação do Admin
               },
             },
           }
@@ -92,7 +91,7 @@ app.post('/auth/register', async (request, reply) => {
   });
 });
 
-// Login com e-mail e senha
+// Login
 app.post('/auth/login', async (request, reply) => {
   const { email, password } = request.body as { email: string; password: string };
 
@@ -112,18 +111,12 @@ app.post('/auth/login', async (request, reply) => {
   };
 });
 
-// Retorna dados do usuário logado
-app.get('/me', { preHandler: [authenticate] }, async (request) => {
-  const payload = request.user as { id: string };
-  const user = await prisma.user.findUnique({
-    where: { id: payload.id },
-    include: { stores: true },
-  });
-  if (!user) return null;
-  return { id: user.id, name: user.name, email: user.email, phone: user.phone, role: user.role, store: user.stores[0] ?? null };
+// Catálogo Mestre público
+app.get('/products', async () => {
+  return prisma.product.findMany({ orderBy: { name: 'asc' } });
 });
 
-// Lista lojas aprovadas (público)
+// Lojas aprovadas
 app.get('/stores', async () => {
   return prisma.store.findMany({
     where: { approved: true },
@@ -131,7 +124,7 @@ app.get('/stores', async () => {
   });
 });
 
-// Lista ofertas disponíveis (público)
+// Ofertas ativas
 app.get('/offers', async (request) => {
   const { search } = request.query as { search?: string };
   return prisma.storeItem.findMany({
@@ -159,7 +152,7 @@ app.get('/offers', async (request) => {
   });
 });
 
-// Simula carrinho (público)
+// Simulação de carrinho
 app.post('/cart/simulate', async (request) => {
   const { latitude, longitude, items } = request.body as {
     latitude: number;
@@ -169,7 +162,7 @@ app.post('/cart/simulate', async (request) => {
   return simulateMultiStoreCart(latitude, longitude, items);
 });
 
-// Fecha pedido
+// Fechamento de pedido
 app.post('/orders', async (request, reply) => {
   const {
     customerName,
@@ -250,17 +243,19 @@ app.post('/orders', async (request, reply) => {
   return reply.status(201).send(order);
 });
 
-// Painel Protegido do Lojista: retorna APENAS os pedidos da loja vinculada ao usuário logado
+// === ROTAS DO LOJISTA ===
+
 app.get('/my-store/orders', { preHandler: [authenticate] }, async (request, reply) => {
   const payload = request.user as { id: string; role: string };
   if (payload.role !== 'MERCHANT' && payload.role !== 'ADMIN') {
     return reply.status(403).send({ error: 'Acesso restrito a lojistas.' });
   }
 
-  const store = await prisma.store.findFirst({ where: { ownerId: payload.id } });
-  if (!store) {
-    return reply.status(404).send({ error: 'Nenhuma loja vinculada a esta conta.' });
-  }
+  const store = await prisma.store.findFirst({
+    where: { ownerId: payload.id },
+    include: { items: { include: { product: true }, orderBy: { product: { name: 'asc' } } } },
+  });
+  if (!store) return reply.status(404).send({ error: 'Nenhuma loja vinculada a esta conta.' });
 
   const orders = await prisma.subOrder.findMany({
     where: { storeId: store.id },
@@ -280,7 +275,48 @@ app.get('/my-store/orders', { preHandler: [authenticate] }, async (request, repl
   return { store, orders };
 });
 
-// Painel Protegido do Lojista: atualiza status apenas de pedidos da própria loja
+// Lojista adiciona ou atualiza produto do catálogo mestre na sua loja
+app.post('/my-store/items', { preHandler: [authenticate] }, async (request, reply) => {
+  const payload = request.user as { id: string };
+  const { productId, price, stock } = request.body as {
+    productId: string;
+    price: number;
+    stock: number;
+  };
+
+  const store = await prisma.store.findFirst({ where: { ownerId: payload.id } });
+  if (!store) return reply.status(404).send({ error: 'Loja não encontrada.' });
+
+  return prisma.storeItem.upsert({
+    where: { storeId_productId: { storeId: store.id, productId } },
+    update: { price: Number(price), stock: Number(stock), active: true },
+    create: { storeId: store.id, productId, price: Number(price), stock: Number(stock) },
+  });
+});
+
+// Lojista atualiza tarifas de frete e raio de entrega
+app.patch('/my-store/logistics', { preHandler: [authenticate] }, async (request, reply) => {
+  const payload = request.user as { id: string };
+  const data = request.body as {
+    deliveryRadiusKm?: number;
+    motoBaseFreight?: number;
+    motoFreightPerKm?: number;
+    utilBaseFreight?: number;
+    utilFreightPerKm?: number;
+    truckBaseFreight?: number;
+    truckFreightPerKm?: number;
+    allowPickup?: boolean;
+  };
+
+  const store = await prisma.store.findFirst({ where: { ownerId: payload.id } });
+  if (!store) return reply.status(404).send({ error: 'Loja não encontrada.' });
+
+  return prisma.store.update({
+    where: { id: store.id },
+    data,
+  });
+});
+
 app.patch('/sub-orders/:id/status', { preHandler: [authenticate] }, async (request, reply) => {
   const payload = request.user as { id: string; role: string };
   const { id } = request.params as { id: string };
@@ -293,12 +329,63 @@ app.patch('/sub-orders/:id/status', { preHandler: [authenticate] }, async (reque
 
   if (!subOrder) return reply.status(404).send({ error: 'Pedido não encontrado.' });
   if (payload.role !== 'ADMIN' && subOrder.store.ownerId !== payload.id) {
-    return reply.status(403).send({ error: 'Você não tem permissão para alterar este pedido.' });
+    return reply.status(403).send({ error: 'Sem permissão.' });
   }
 
-  return prisma.subOrder.update({
-    where: { id },
-    data: { status },
+  return prisma.subOrder.update({ where: { id }, data: { status } });
+});
+
+// === ROTAS DO ADMIN ===
+
+app.get('/admin/overview', { preHandler: [authenticate] }, async (request, reply) => {
+  const payload = request.user as { role: string };
+  if (payload.role !== 'ADMIN') {
+    return reply.status(403).send({ error: 'Acesso exclusivo para administradores.' });
+  }
+
+  const [stores, products] = await Promise.all([
+    prisma.store.findMany({
+      include: { owner: { select: { name: true, email: true, phone: true } } },
+      orderBy: { createdAt: 'desc' },
+    }),
+    prisma.product.findMany({ orderBy: { createdAt: 'desc' } }),
+  ]);
+
+  return { stores, products };
+});
+
+app.patch('/admin/stores/:id/approve', { preHandler: [authenticate] }, async (request, reply) => {
+  const payload = request.user as { role: string };
+  if (payload.role !== 'ADMIN') return reply.status(403).send({ error: 'Acesso negado.' });
+
+  const { id } = request.params as { id: string };
+  const { approved } = request.body as { approved: boolean };
+
+  return prisma.store.update({ where: { id }, data: { approved } });
+});
+
+app.post('/admin/products', { preHandler: [authenticate] }, async (request, reply) => {
+  const payload = request.user as { role: string };
+  if (payload.role !== 'ADMIN') return reply.status(403).send({ error: 'Acesso negado.' });
+
+  const { name, category, unit, weightKg, minVehicle, description } = request.body as {
+    name: string;
+    category: string;
+    unit: string;
+    weightKg: number;
+    minVehicle: VehicleCategory;
+    description?: string;
+  };
+
+  return prisma.product.create({
+    data: {
+      name,
+      category,
+      unit,
+      weightKg: Number(weightKg),
+      minVehicle,
+      description,
+    },
   });
 });
 
