@@ -176,7 +176,16 @@ app.get('/offers', async (request) => {
       active: true,
       stock: { gt: 0 },
       store: { approved: true },
-      ...(search ? { product: { name: { contains: search, mode: 'insensitive' } } } : {}),
+      ...(search
+        ? {
+            product: {
+              OR: [
+                { name: { contains: search, mode: 'insensitive' } },
+                { category: { contains: search, mode: 'insensitive' } },
+              ],
+            },
+          }
+        : {}),
     },
     include: {
       product: true,

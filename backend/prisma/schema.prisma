@@ -87,7 +87,9 @@ model Product {
   weightKg    Float           @default(1.0)
   minVehicle  VehicleCategory @default(MOTO)
   description String?
-  imageUrl    String?
+  imageUrl         String?
+  curated          Boolean         @default(true)
+  createdByStoreId String?
   createdAt   DateTime        @default(now())
   storeItems  StoreItem[]
 }

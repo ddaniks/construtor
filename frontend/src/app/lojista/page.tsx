@@ -93,12 +93,22 @@ export default function LojistaPage() {
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [dragOverOrderId, setDragOverOrderId] = useState<string | null>(null);
   const [uploadingOrderId, setUploadingOrderId] = useState<string | null>(null);
+  const [orderToCancel, setOrderToCancel] = useState<SubOrder | null>(null);
   const [masterProducts, setMasterProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
 
   const [selectedProductId, setSelectedProductId] = useState('');
   const [newPrice, setNewPrice] = useState('');
   const [newStock, setNewStock] = useState('');
+  const [showNewProductForm, setShowNewProductForm] = useState(false);
+  const [customName, setCustomName] = useState('');
+  const [customCategory, setCustomCategory] = useState('Básicos');
+  const [customUnit, setCustomUnit] = useState('unidade');
+  const [customWeight, setCustomWeight] = useState('1');
+  const [customVehicle, setCustomVehicle] = useState<'MOTO' | 'UTILITY' | 'TRUCK'>('MOTO');
+  const [customPrice, setCustomPrice] = useState('');
+  const [customStock, setCustomStock] = useState('');
+  const [customImageUrl, setCustomImageUrl] = useState('');
 
   const [logisticsForm, setLogisticsForm] = useState({
     deliveryRadiusKm: 10,
@@ -210,6 +220,33 @@ export default function LojistaPage() {
       alert('Erro de conexão ao enviar a nota.');
     } finally {
       setUploadingOrderId(null);
+    }
+  };
+
+  const handleCreateCustomProduct = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const token = localStorage.getItem('construtor_token');
+    const res = await fetch(`${API_URL}/my-store/new-product`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        name: customName,
+        category: customCategory,
+        unit: customUnit,
+        weightKg: Number(customWeight),
+        minVehicle: customVehicle,
+        price: Number(customPrice),
+        stock: Number(customStock),
+        imageUrl: customImageUrl.trim() || null,
+      }),
+    });
+    if (res.ok) {
+      setCustomName('');
+      setCustomPrice('');
+      setCustomStock('');
+      setCustomImageUrl('');
+      setShowNewProductForm(false);
+      await loadData();
     }
   };
 
@@ -502,25 +539,36 @@ export default function LojistaPage() {
                     </div>
 
                     {/* Botões de Status */}
-                    <div className="flex flex-wrap gap-2 pt-1">
-                      <button
-                        onClick={() => updateStatus(order.id, 'CONFIRMED')}
-                        className="px-3 py-1.5 text-xs font-medium rounded bg-blue-600 text-white hover:bg-blue-700"
-                      >
-                        Confirmar
-                      </button>
-                      <button
-                        onClick={() => updateStatus(order.id, 'OUT_FOR_DELIVERY')}
-                        className="px-3 py-1.5 text-xs font-medium rounded bg-amber-600 text-white hover:bg-amber-700"
-                      >
-                        Saiu para Entrega
-                      </button>
-                      <button
-                        onClick={() => updateStatus(order.id, 'DELIVERED')}
-                        className="px-3 py-1.5 text-xs font-medium rounded bg-emerald-600 text-white hover:bg-emerald-700"
-                      >
-                        Confirmar Entrega
-                      </button>
+                    <div className="flex flex-wrap justify-between items-center gap-2 pt-1">
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          onClick={() => updateStatus(order.id, 'CONFIRMED')}
+                          className="px-3 py-1.5 text-xs font-medium rounded bg-blue-600 text-white hover:bg-blue-700"
+                        >
+                          Confirmar
+                        </button>
+                        <button
+                          onClick={() => updateStatus(order.id, 'OUT_FOR_DELIVERY')}
+                          className="px-3 py-1.5 text-xs font-medium rounded bg-amber-600 text-white hover:bg-amber-700"
+                        >
+                          Saiu para Entrega
+                        </button>
+                        <button
+                          onClick={() => updateStatus(order.id, 'DELIVERED')}
+                          className="px-3 py-1.5 text-xs font-medium rounded bg-emerald-600 text-white hover:bg-emerald-700"
+                        >
+                          Confirmar Entrega
+                        </button>
+                      </div>
+
+                      {order.status !== 'CANCELED' && (
+                        <button
+                          onClick={() => setOrderToCancel(order)}
+                          className="px-3 py-1.5 text-xs font-medium rounded border border-red-300 text-red-700 bg-red-50 hover:bg-red-600 hover:text-white transition-colors"
+                        >
+                          Cancelar Pedido
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -564,10 +612,102 @@ export default function LojistaPage() {
                   className="border rounded px-3 py-2 text-sm"
                 />
               </div>
-              <button type="submit" className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2 rounded text-xs">
-                Salvar Preço e Estoque
-              </button>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                <button type="submit" className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2 rounded text-xs">
+                  Salvar Preço e Estoque
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowNewProductForm(!showNewProductForm)}
+                  className="text-xs font-bold text-amber-700 hover:text-amber-800 underline"
+                >
+                  {showNewProductForm ? 'Fechar cadastro de novo produto' : '+ Não achou o item? Cadastrar produto novo'}
+                </button>
+              </div>
             </form>
+
+            {showNewProductForm && (
+              <form onSubmit={handleCreateCustomProduct} className="bg-amber-50/70 p-5 rounded-lg border border-amber-300 space-y-3">
+                <div>
+                  <h3 className="font-bold text-sm text-amber-950">Cadastrar Produto Novo na Minha Loja</h3>
+                  <p className="text-xs text-amber-800">
+                    O produto já entra na sua vitrine agora e será vinculado à categoria master pela administração.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-6 gap-3">
+                  <input
+                    required
+                    placeholder="Nome do produto (ex: Cimento Votoran 50kg)"
+                    value={customName}
+                    onChange={(e) => setCustomName(e.target.value)}
+                    className="md:col-span-3 border rounded px-3 py-2 text-sm bg-white"
+                  />
+                  <select
+                    value={customCategory}
+                    onChange={(e) => setCustomCategory(e.target.value)}
+                    className="border rounded px-3 py-2 text-sm bg-white"
+                  >
+                    <option value="Básicos">Básicos</option>
+                    <option value="Agregados">Agregados</option>
+                    <option value="Hidráulica">Hidráulica</option>
+                    <option value="Elétrica">Elétrica</option>
+                    <option value="Ferramentas">Ferramentas</option>
+                    <option value="Acabamento">Acabamento</option>
+                  </select>
+                  <input
+                    required
+                    placeholder="Unidade (ex: saco 50kg)"
+                    value={customUnit}
+                    onChange={(e) => setCustomUnit(e.target.value)}
+                    className="border rounded px-3 py-2 text-sm bg-white"
+                  />
+                  <select
+                    value={customVehicle}
+                    onChange={(e) => setCustomVehicle(e.target.value as 'MOTO' | 'UTILITY' | 'TRUCK')}
+                    className="border rounded px-3 py-2 text-sm bg-white"
+                  >
+                    <option value="MOTO">Moto (Leve)</option>
+                    <option value="UTILITY">Utilitário (Médio)</option>
+                    <option value="TRUCK">Caminhão (Pesado)</option>
+                  </select>
+                  <input
+                    required
+                    type="number"
+                    step="0.1"
+                    placeholder="Peso (kg)"
+                    value={customWeight}
+                    onChange={(e) => setCustomWeight(e.target.value)}
+                    className="border rounded px-3 py-2 text-sm bg-white"
+                  />
+                  <input
+                    required
+                    type="number"
+                    step="0.01"
+                    placeholder="Seu Preço (R$)"
+                    value={customPrice}
+                    onChange={(e) => setCustomPrice(e.target.value)}
+                    className="border rounded px-3 py-2 text-sm bg-white"
+                  />
+                  <input
+                    required
+                    type="number"
+                    placeholder="Estoque (qtd)"
+                    value={customStock}
+                    onChange={(e) => setCustomStock(e.target.value)}
+                    className="border rounded px-3 py-2 text-sm bg-white"
+                  />
+                  <input
+                    placeholder="URL da foto (opcional)"
+                    value={customImageUrl}
+                    onChange={(e) => setCustomImageUrl(e.target.value)}
+                    className="md:col-span-3 border rounded px-3 py-2 text-sm bg-white"
+                  />
+                </div>
+                <button type="submit" className="bg-amber-600 hover:bg-amber-700 text-white font-bold px-4 py-2 rounded text-xs">
+                  Criar Produto e Publicar na Loja
+                </button>
+              </form>
+            )}
 
             <div className="bg-white rounded-lg border overflow-hidden">
               <table className="w-full text-left text-sm">
@@ -687,6 +827,66 @@ export default function LojistaPage() {
           </form>
         )}
       </main>
+      {/* Modal de Confirmação de Cancelamento */}
+      {orderToCancel && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4"
+          onClick={() => setOrderToCancel(null)}
+        >
+          <div
+            className="bg-white rounded-xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-full bg-red-100 text-red-600 flex items-center justify-center shrink-0 font-bold text-lg">
+                !
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-lg font-bold text-slate-900">Cancelar Pedido?</h3>
+                <p className="text-xs text-slate-500">
+                  Esta ação marcará o pedido como cancelado e interromperá o fluxo de entrega.
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-500">Identificação:</span>
+                <span className="px-3 py-1 rounded-md bg-[#F5F5DC] border border-amber-300 text-base font-extrabold font-mono text-stone-900">
+                  Pedido #{orderToCancel.id.slice(0, 8)}
+                </span>
+              </div>
+              <div className="text-xs text-slate-700 flex justify-between pt-1 border-t border-slate-200">
+                <span>Cliente: <strong>{orderToCancel.order.customer.name}</strong></span>
+                <span className="font-bold text-slate-900">
+                  R$ {(orderToCancel.subtotal + orderToCancel.freightCost).toFixed(2)}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setOrderToCancel(null)}
+                className="px-4 py-2 rounded-lg text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition-colors"
+              >
+                Voltar
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const id = orderToCancel.id;
+                  setOrderToCancel(null);
+                  await updateStatus(id, 'CANCELED');
+                }}
+                className="px-4 py-2 rounded-lg text-xs font-bold text-white bg-red-600 hover:bg-red-700 shadow-xs transition-colors"
+              >
+                Sim, Cancelar Pedido
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
