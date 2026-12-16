@@ -40,6 +40,29 @@ export default function AdminSuperDashboardPage() {
   const [finDateFrom, setFinDateFrom] = useState<string>('');
   const [finDateTo, setFinDateTo] = useState<string>('');
   const [finStatusFilter, setFinStatusFilter] = useState<string>('ALL');
+  const [finQuickPeriod, setFinQuickPeriod] = useState<string>('');
+
+  const applyQuickPeriod = (period: 'DAY' | 'WEEK' | 'MONTH' | 'YEAR') => {
+    const now = new Date();
+    const toLocalISO = (d: Date) => {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    };
+    const endStr = toLocalISO(now);
+    let start = new Date(now);
+    if (period === 'WEEK') {
+      start.setDate(now.getDate() - 7);
+    } else if (period === 'MONTH') {
+      start = new Date(now.getFullYear(), now.getMonth(), 1);
+    } else if (period === 'YEAR') {
+      start = new Date(now.getFullYear(), 0, 1);
+    }
+    setFinQuickPeriod(period);
+    setFinDateFrom(toLocalISO(start));
+    setFinDateTo(endStr);
+  };
   const [selectedOrderModal, setSelectedOrderModal] = useState<any>(null);
 
   // Super Admin (Usuários e Depósitos)
@@ -343,7 +366,7 @@ export default function AdminSuperDashboardPage() {
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs no-print">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 text-xs no-print">
                 <div>
                   <label className="block text-slate-400 font-bold mb-1">Filtrar por Depósito</label>
                   <select
@@ -372,24 +395,49 @@ export default function AdminSuperDashboardPage() {
                   />
                 </div>
 
-                <div>
-                  <label className="block text-slate-400 font-bold mb-1">Data Início</label>
-                  <input
-                    type="date"
-                    value={finDateFrom}
-                    onChange={(e) => setFinDateFrom(e.target.value)}
-                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-slate-400 font-bold mb-1">Data Fim</label>
-                  <input
-                    type="date"
-                    value={finDateTo}
-                    onChange={(e) => setFinDateTo(e.target.value)}
-                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white"
-                  />
+                <div className="lg:col-span-2 space-y-1.5">
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-slate-400 font-bold mb-1">Data Início</label>
+                      <input
+                        type="date"
+                        value={finDateFrom}
+                        onChange={(e) => { setFinQuickPeriod(''); setFinDateFrom(e.target.value); }}
+                        className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-400 font-bold mb-1">Data Fim</label>
+                      <input
+                        type="date"
+                        value={finDateTo}
+                        onChange={(e) => { setFinQuickPeriod(''); setFinDateTo(e.target.value); }}
+                        className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 pt-0.5">
+                    <span className="text-[10px] text-slate-400 font-bold mr-1">Período rápido:</span>
+                    {[
+                      { id: 'DAY', label: 'Dia' },
+                      { id: 'WEEK', label: 'Semana' },
+                      { id: 'MONTH', label: 'Mês' },
+                      { id: 'YEAR', label: 'Ano' },
+                    ].map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => applyQuickPeriod(p.id as any)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-colors ${
+                          finQuickPeriod === p.id
+                            ? 'bg-amber-500 text-slate-950'
+                            : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                        }`}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 <div className="flex items-end gap-2">
@@ -407,6 +455,7 @@ export default function AdminSuperDashboardPage() {
                       setFinCustomerFilter('');
                       setFinDateFrom('');
                       setFinDateTo('');
+                      setFinQuickPeriod('');
                       setFinStatusFilter('ALL');
                     }}
                     className="bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold px-3 py-2 rounded-xl"
