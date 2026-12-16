@@ -259,10 +259,8 @@ export default function HomePage() {
     );
   };
 
-  const setStoreDeliveryMode = (storeId: string, mode: 'EXPRESS' | 'SCHEDULED') => {
-    setCart((prev) =>
-      prev.map((item) => (item.storeId === storeId ? { ...item, deliveryMode: mode } : item))
-    );
+  const setStoreDeliveryMode = (_storeId: string, mode: 'EXPRESS' | 'SCHEDULED') => {
+    setDeliveryMode(mode);
   };
 
   const handleCheckout = async (e: React.FormEvent) => {
