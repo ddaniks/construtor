@@ -21,6 +21,7 @@ interface StoreItem {
   price: number;
   stock: number;
   customImageUrl?: string | null;
+  internalCode?: string | null;
   product: Product;
 }
 
@@ -113,6 +114,9 @@ export default function LojistaPage() {
   const [selectedProductId, setSelectedProductId] = useState('');
   const [newPrice, setNewPrice] = useState('');
   const [newStock, setNewStock] = useState('');
+  const [newInternalCode, setNewInternalCode] = useState('');
+  const [customInternalCode, setCustomInternalCode] = useState('');
+  const [storeStockSearch, setStoreStockSearch] = useState('');
   const [masterSearchFilter, setMasterSearchFilter] = useState('');
   const [itemCustomImageUrl, setItemCustomImageUrl] = useState<string | null>(null);
   const [uploadingItemImage, setUploadingItemImage] = useState(false);
@@ -297,10 +301,12 @@ export default function LojistaPage() {
         price: Number(customPrice),
         stock: Number(customStock),
         imageUrl: customImageUrl.trim() || null,
+        internalCode: customInternalCode,
       }),
     });
     if (res.ok) {
       setCustomName('');
+      setCustomInternalCode('');
       setCustomPrice('');
       setCustomStock('');
       setCustomImageUrl('');
@@ -342,10 +348,12 @@ export default function LojistaPage() {
         price: Number(newPrice),
         stock: Number(newStock),
         customImageUrl: itemCustomImageUrl,
+        internalCode: newInternalCode,
       }),
     });
     setNewPrice('');
     setNewStock('');
+    setNewInternalCode('');
     setItemCustomImageUrl(null);
     loadData();
   };
@@ -413,6 +421,14 @@ export default function LojistaPage() {
   });
 
   const selectedMasterProduct = masterProducts.find((p) => p.id === selectedProductId);
+
+  const filteredStoreItems = (store?.items || []).filter((item) => {
+    const term = storeStockSearch.trim().toLowerCase();
+    if (!term) return true;
+    const codeMatch = (item.internalCode || '').toLowerCase().includes(term);
+    const nameMatch = item.product.name.toLowerCase().includes(term);
+    return codeMatch || nameMatch;
+  });
 
   if (loading) return <div className="min-h-screen flex items-center justify-center text-sm">Carregando painel...</div>;
 
@@ -703,14 +719,14 @@ export default function LojistaPage() {
                 />
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-6 gap-3">
                 <select
                   value={selectedProductId}
                   onChange={(e) => {
                     setSelectedProductId(e.target.value);
                     setItemCustomImageUrl(null);
                   }}
-                  className="md:col-span-2 border rounded px-3 py-2 text-sm bg-white"
+                  className="md:col-span-3 border rounded px-3 py-2 text-sm bg-white"
                 >
                   {filteredMasterOptions.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -718,6 +734,13 @@ export default function LojistaPage() {
                     </option>
                   ))}
                 </select>
+                <input
+                  type="text"
+                  placeholder="Cód. Interno (opcional)"
+                  value={newInternalCode}
+                  onChange={(e) => setNewInternalCode(e.target.value)}
+                  className="border rounded px-3 py-2 text-sm font-mono"
+                />
                 <input
                   required
                   type="number"
@@ -825,7 +848,13 @@ export default function LojistaPage() {
                     placeholder="Nome do produto (ex: Cimento Votoran 50kg)"
                     value={customName}
                     onChange={(e) => setCustomName(e.target.value)}
-                    className="md:col-span-3 border rounded px-3 py-2 text-sm bg-white"
+                    className="md:col-span-2 border rounded px-3 py-2 text-sm bg-white"
+                  />
+                  <input
+                    placeholder="Cód. Interno (opcional)"
+                    value={customInternalCode}
+                    onChange={(e) => setCustomInternalCode(e.target.value)}
+                    className="border rounded px-3 py-2 text-sm bg-white font-mono"
                   />
                   <select
                     value={customCategory}
@@ -941,24 +970,65 @@ export default function LojistaPage() {
             )}
 
             <div className="bg-white rounded-lg border overflow-hidden">
+              <div className="p-3 bg-slate-50 border-b flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-700 uppercase">
+                  Itens no Seu Estoque ({filteredStoreItems.length})
+                </span>
+                <input
+                  type="text"
+                  value={storeStockSearch}
+                  onChange={(e) => setStoreStockSearch(e.target.value)}
+                  placeholder="Buscar no estoque por código interno ou nome..."
+                  className="border border-slate-300 rounded px-3 py-1.5 text-xs bg-white w-full md:w-80"
+                />
+              </div>
               <table className="w-full text-left text-sm">
                 <thead className="bg-slate-50 border-b text-xs uppercase text-slate-500">
                   <tr>
+                    <th className="p-3">Cód. Interno</th>
                     <th className="p-3">Produto</th>
                     <th className="p-3">Porte</th>
                     <th className="p-3">Preço</th>
                     <th className="p-3">Estoque</th>
+                    <th className="p-3 text-right">Ação</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {store?.items.map((item) => (
-                    <tr key={item.id}>
-                      <td className="p-3 font-medium">{item.product.name}</td>
-                      <td className="p-3 text-xs">{item.product.minVehicle}</td>
-                      <td className="p-3 font-bold text-emerald-700">R$ {item.price.toFixed(2)}</td>
-                      <td className="p-3">{item.stock} unid.</td>
+                  {filteredStoreItems.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="p-6 text-center text-xs text-slate-500">
+                        Nenhum item encontrado no estoque com esse código ou nome.
+                      </td>
                     </tr>
-                  ))}
+                  ) : (
+                    filteredStoreItems.map((item) => (
+                      <tr key={item.id} className="hover:bg-slate-50">
+                        <td className="p-3 font-mono text-xs font-bold text-slate-700">
+                          {item.internalCode || <span className="text-slate-400 font-normal">—</span>}
+                        </td>
+                        <td className="p-3 font-medium">{item.product.name}</td>
+                        <td className="p-3 text-xs">{item.product.minVehicle}</td>
+                        <td className="p-3 font-bold text-emerald-700">R$ {item.price.toFixed(2)}</td>
+                        <td className="p-3">{item.stock} unid.</td>
+                        <td className="p-3 text-right">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedProductId(item.productId);
+                              setNewInternalCode(item.internalCode || '');
+                              setNewPrice(String(item.price));
+                              setNewStock(String(item.stock));
+                              setItemCustomImageUrl(item.customImageUrl || null);
+                              window.scrollTo({ top: 0, behavior: 'smooth' });
+                            }}
+                            className="px-2.5 py-1 rounded bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-semibold"
+                          >
+                            Editar
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>

@@ -406,11 +406,12 @@ app.post('/sub-orders/:id/invoice', { preHandler: [authenticate] }, async (reque
 
 app.post('/my-store/items', { preHandler: [authenticate] }, async (request, reply) => {
   const payload = request.user as { id: string };
-  const { productId, price, stock, customImageUrl } = request.body as {
+  const { productId, price, stock, customImageUrl, internalCode } = request.body as {
     productId: string;
     price: number;
     stock: number;
     customImageUrl?: string | null;
+    internalCode?: string | null;
   };
 
   const store = await prisma.store.findFirst({ where: { ownerId: payload.id } });
@@ -418,8 +419,21 @@ app.post('/my-store/items', { preHandler: [authenticate] }, async (request, repl
 
   return prisma.storeItem.upsert({
     where: { storeId_productId: { storeId: store.id, productId } },
-    update: { price: Number(price), stock: Number(stock), active: true, ...(customImageUrl !== undefined ? { customImageUrl: customImageUrl || null } : {}) },
-    create: { storeId: store.id, productId, price: Number(price), stock: Number(stock), customImageUrl: customImageUrl || null },
+    update: {
+      price: Number(price),
+      stock: Number(stock),
+      active: true,
+      ...(customImageUrl !== undefined ? { customImageUrl: customImageUrl || null } : {}),
+      ...(internalCode !== undefined ? { internalCode: internalCode?.trim() || null } : {}),
+    },
+    create: {
+      storeId: store.id,
+      productId,
+      price: Number(price),
+      stock: Number(stock),
+      customImageUrl: customImageUrl || null,
+      internalCode: internalCode?.trim() || null,
+    },
   });
 });
 
@@ -508,6 +522,7 @@ app.post('/admin/products', { preHandler: [authenticate] }, async (request, repl
     minVehicle: VehicleCategory;
     description?: string;
     imageUrl?: string;
+    internalCode?: string;
   };
 
   return prisma.product.create({
