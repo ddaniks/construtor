@@ -380,6 +380,7 @@ const filteredOffers = offers.filter((offer) => {
         <div className="hidden md:block border-b border-orange-700/50 bg-orange-700/40">
           <div className="max-w-[1440px] mx-auto px-4 py-1.5 flex items-center justify-end gap-5 text-[11px] font-semibold text-orange-100">
             <a href="/orcamentos" className="bg-slate-950/30 hover:bg-slate-950/50 text-white px-2.5 py-0.5 rounded-md transition-colors">📋 Orçamentos & Obras</a>
+            <a href="/checkout?tab=pedidos" className="hover:text-white transition-colors">📦 Meus Pedidos</a>
             <a href="#ofertas" className="hover:text-white transition-colors">Depósitos Parceiros</a>
             <a href="/lojista" className="hover:text-white transition-colors">Portal do Lojista</a>
             <a href="/admin" className="hover:text-white transition-colors">Administração</a>
@@ -1123,8 +1124,11 @@ const filteredOffers = offers.filter((offer) => {
                   <button
                     type="button"
                     onClick={() => {
-                      setIsConfirmOrderModalOpen(false);
-                      if (typeof handleCheckout === 'function') handleCheckout();
+                      localStorage.setItem("construtor_checkout_payload", JSON.stringify({
+                        items: cartItems,
+                        projectCode: quoteProjectCode,
+                      }));
+                      window.location.href = "/checkout";
                     }}
                     className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs py-3.5 rounded-xl shadow-xs transition-colors"
                   >

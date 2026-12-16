@@ -1,3 +1,4 @@
+import { checkoutAndAuthRoutes } from './checkoutAndAuthRoutes';
 import { quotesProjectsRoutes } from './quotesProjectsRoutes';
 import Fastify, { FastifyRequest, FastifyReply } from 'fastify';
 import cors from '@fastify/cors';
@@ -15,6 +16,7 @@ import 'dotenv/config';
 
 const app = Fastify({ logger: true });
 app.register(quotesProjectsRoutes);
+app.register(checkoutAndAuthRoutes);
 const prisma = new PrismaClient();
 
 const uploadsDir = path.join(process.cwd(), 'uploads', 'invoices');
