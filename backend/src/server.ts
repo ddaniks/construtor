@@ -1,6 +1,6 @@
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
-import { PrismaClient, PaymentMethod } from '@prisma/client';
+import { PrismaClient, PaymentMethod, SubOrderStatus } from '@prisma/client';
 import { simulateMultiStoreCart, CartItemInput } from './services/checkoutService';
 import 'dotenv/config';
 
@@ -13,6 +13,14 @@ app.get('/health', async () => {
   const storesCount = await prisma.store.count();
   const productsCount = await prisma.product.count();
   return { status: 'ok', database: 'connected', stores: storesCount, products: productsCount };
+});
+
+// Lista lojas aprovadas
+app.get('/stores', async () => {
+  return prisma.store.findMany({
+    where: { approved: true },
+    orderBy: { name: 'asc' },
+  });
 });
 
 // Lista ofertas disponíveis por produto com preço e dados da loja
@@ -134,6 +142,53 @@ app.post('/orders', async (request, reply) => {
   });
 
   return reply.status(201).send(order);
+});
+
+// Painel do Lojista: lista pedidos recebidos pela loja com ficha completa do cliente
+app.get('/stores/:storeId/orders', async (request) => {
+  const { storeId } = request.params as { storeId: string };
+  return prisma.subOrder.findMany({
+    where: { storeId },
+    include: {
+      items: true,
+      order: {
+        select: {
+          deliveryAddress: true,
+          deliveryCep: true,
+          customer: { select: { name: true, phone: true, email: true } },
+        },
+      },
+    },
+    orderBy: { createdAt: 'desc' },
+  });
+});
+
+// Painel do Lojista: atualiza status da entrega/retirada
+app.patch('/sub-orders/:id/status', async (request) => {
+  const { id } = request.params as { id: string };
+  const { status } = request.body as { status: SubOrderStatus };
+  return prisma.subOrder.update({
+    where: { id },
+    data: { status },
+  });
+});
+
+// Painel do Lojista: atualiza preço/estoque de um item da loja
+app.patch('/store-items/:id', async (request) => {
+  const { id } = request.params as { id: string };
+  const { price, stock, active } = request.body as {
+    price?: number;
+    stock?: number;
+    active?: boolean;
+  };
+  return prisma.storeItem.update({
+    where: { id },
+    data: {
+      ...(price !== undefined ? { price } : {}),
+      ...(stock !== undefined ? { stock } : {}),
+      ...(active !== undefined ? { active } : {}),
+    },
+  });
 });
 
 const start = async () => {

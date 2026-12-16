@@ -10,7 +10,7 @@
 ## Fases de Desenvolvimento
 - [x] **Fase 0 — Ambiente e Infraestrutura:** Repositório Git, VS Code, Docker Compose com PostgreSQL 16 + PostGIS 3.4.
 - [x] **Fase 1 — Modelagem e Banco de Dados:** Schema Prisma com usuários, lojas, catálogo mestre com porte/peso, estoque, pedidos multi-loja e motoristas futuros.
-- [ ] **Fase 2 — Backend Core (Fastify + TypeScript):** Autenticação por perfil, cadastro de lojas com raio PostGIS, cálculo automático de frete por porte/km e checkout multi-loja.
+- [x] **Fase 2 — Backend Core (Fastify + TypeScript):** Autenticação por perfil, cadastro de lojas com raio PostGIS, cálculo automático de frete por porte/km e checkout multi-loja.
 - [ ] **Fase 3 — Painel do Lojista (Next.js):** Gestão de preços/estoque, configuração de tarifas por veículo (Moto/Utilitário/Caminhão) e painel de pedidos recebidos.
 - [ ] **Fase 4 — Vitrine do Cliente (Next.js):** Busca por CEP/proximidade, comparação de preços entre depósitos e carrinho agrupado por loja.
 - [ ] **Fase 5 — Painel Admin e Escala:** Curadoria do catálogo mestre, aprovação de lojas e ativação futura de motoristas e pagamento integrado.
