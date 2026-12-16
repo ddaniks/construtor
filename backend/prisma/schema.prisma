@@ -129,6 +129,7 @@ model SubOrder {
   paymentMethod   PaymentMethod
   freightCost     Float
   subtotal        Float
+  invoiceUrl      String?
   status          SubOrderStatus  @default(PENDING)
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt

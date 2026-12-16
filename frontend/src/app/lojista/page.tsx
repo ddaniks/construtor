@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 
@@ -45,12 +45,19 @@ interface SubOrder {
   paymentMethod: string;
   freightCost: number;
   subtotal: number;
+  invoiceUrl?: string | null;
   status: 'PENDING' | 'CONFIRMED' | 'OUT_FOR_DELIVERY' | 'DELIVERED' | 'CANCELED';
   items: { id: string; productName: string; unitPrice: number; quantity: number }[];
   order: {
     deliveryAddress: string;
     deliveryCep: string;
-    customer: { name: string; phone: string; email: string; document?: string | null; stateRegistration?: string | null };
+    customer: {
+      name: string;
+      phone: string;
+      email: string;
+      document?: string | null;
+      stateRegistration?: string | null;
+    };
   };
 }
 
@@ -84,15 +91,15 @@ export default function LojistaPage() {
   const [orders, setOrders] = useState<SubOrder[]>([]);
   const [orderSearch, setOrderSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const [dragOverOrderId, setDragOverOrderId] = useState<string | null>(null);
+  const [uploadingOrderId, setUploadingOrderId] = useState<string | null>(null);
   const [masterProducts, setMasterProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Form novo item
   const [selectedProductId, setSelectedProductId] = useState('');
   const [newPrice, setNewPrice] = useState('');
   const [newStock, setNewStock] = useState('');
 
-  // Form logística
   const [logisticsForm, setLogisticsForm] = useState({
     deliveryRadiusKm: 10,
     motoBaseFreight: 8,
@@ -104,7 +111,7 @@ export default function LojistaPage() {
     allowPickup: true,
   });
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     const token = localStorage.getItem('construtor_token');
     if (!token) {
       router.push('/login');
@@ -129,7 +136,7 @@ export default function LojistaPage() {
       setStore(storeData.store);
       setOrders(storeData.orders || []);
       setMasterProducts(prods);
-      if (prods.length > 0 && !selectedProductId) setSelectedProductId(prods[0].id);
+      setSelectedProductId((prev) => (prev || (prods.length > 0 ? prods[0].id : '')));
 
       if (storeData.store) {
         setLogisticsForm({
@@ -148,11 +155,17 @@ export default function LojistaPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [router]);
 
   useEffect(() => {
-    loadData();
-  }, []);
+    let active = true;
+    (async () => {
+      if (active) await loadData();
+    })();
+    return () => {
+      active = false;
+    };
+  }, [loadData]);
 
   const updateStatus = async (subOrderId: string, status: string) => {
     const token = localStorage.getItem('construtor_token');
@@ -162,6 +175,42 @@ export default function LojistaPage() {
       body: JSON.stringify({ status }),
     });
     loadData();
+  };
+
+  const handleInvoiceUpload = async (subOrderId: string, file: File) => {
+    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+      alert('Por favor, envie apenas o arquivo PDF da Nota Fiscal.');
+      return;
+    }
+
+    const token = localStorage.getItem('construtor_token');
+    const formData = new FormData();
+    formData.append('file', file);
+
+    setUploadingOrderId(subOrderId);
+    try {
+      const res = await fetch(`${API_URL}/sub-orders/${subOrderId}/invoice`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: formData,
+      });
+
+      const data = await res.json();
+      if (res.ok) {
+        alert(
+          data.emailSent
+            ? `Nota Fiscal anexada e enviada por e-mail para ${data.customerEmail}!`
+            : `Nota Fiscal anexada com sucesso! (Para disparo automático real de e-mail para ${data.customerEmail}, configure o SMTP no .env).`
+        );
+        loadData();
+      } else {
+        alert(data.error || 'Erro ao anexar nota fiscal.');
+      }
+    } catch {
+      alert('Erro de conexão ao enviar a nota.');
+    } finally {
+      setUploadingOrderId(null);
+    }
   };
 
   const handleSaveItem = async (e: React.FormEvent) => {
@@ -258,7 +307,6 @@ export default function LojistaPage() {
       </header>
 
       <main className="max-w-5xl mx-auto p-6 space-y-6">
-        {/* Navegação por Abas */}
         <div className="flex gap-2 border-b border-slate-300 pb-2">
           <button
             onClick={() => setTab('orders')}
@@ -280,72 +328,203 @@ export default function LojistaPage() {
           </button>
         </div>
 
-        {/* ABA 1: PEDIDOS */}
+        {/* ABA 1: PEDIDOS (Lista limpa separada apenas por uma linha entre cada pedido) */}
         {tab === 'orders' && (
           <div className="space-y-4">
-            {orders.length === 0 ? (
+            <div className="bg-white p-4 rounded-lg border border-slate-200 flex flex-col md:flex-row gap-3">
+              <div className="flex-1">
+                <input
+                  type="text"
+                  value={orderSearch}
+                  onChange={(e) => setOrderSearch(e.target.value)}
+                  placeholder="Buscar por nº do pedido, CPF/CNPJ, nome, telefone, CEP ou produto..."
+                  className="w-full border border-slate-300 rounded-md px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
+                />
+              </div>
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="border border-slate-300 rounded-md px-3 py-2 text-sm bg-white font-medium"
+              >
+                <option value="ALL">Todos os status ({orders.length})</option>
+                <option value="PENDING">Pendentes</option>
+                <option value="CONFIRMED">Confirmados</option>
+                <option value="OUT_FOR_DELIVERY">Saiu para Entrega</option>
+                <option value="DELIVERED">Entregues</option>
+                <option value="CANCELED">Cancelados</option>
+              </select>
+              {orderSearch && (
+                <button
+                  type="button"
+                  onClick={() => setOrderSearch('')}
+                  className="px-3 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-md"
+                >
+                  Limpar
+                </button>
+              )}
+            </div>
+
+            {filteredOrders.length === 0 ? (
               <div className="bg-white p-8 rounded-lg border text-center text-slate-500 text-sm">
-                Nenhum pedido recebido para {store?.name} ainda.
+                {orders.length === 0
+                  ? `Nenhum pedido recebido para ${store?.name} ainda.`
+                  : 'Nenhum pedido encontrado com esse filtro de busca.'}
               </div>
             ) : (
-              orders.map((order) => (
-                <div key={order.id} className="bg-white p-5 rounded-lg shadow-sm border border-slate-200 space-y-4">
-                  <div className="flex flex-wrap justify-between items-start gap-2 border-b pb-3">
-                    <div>
-                      <span className="inline-block mb-1.5 px-3 py-1 rounded-md bg-[#F5F5DC] border border-amber-300 text-base font-extrabold font-mono text-stone-900 shadow-xs">Pedido #{order.id.slice(0, 8)}</span>
-                      <h2 className="font-bold text-base">
-                        Cliente: {order.order.customer.name} ({order.order.customer.phone})
-                      </h2>
-                      {order.order.customer.document && (
-                        <p className="text-xs font-medium text-slate-700">
-                          CPF/CNPJ: <span className="font-mono">{order.order.customer.document}</span>
-                          {order.order.customer.stateRegistration ? ` • IE: ${order.order.customer.stateRegistration}` : ''}
+              <div className="bg-white rounded-lg border border-slate-200 divide-y divide-slate-200">
+                {filteredOrders.map((order) => (
+                  <div key={order.id} className="p-5 space-y-3 hover:bg-slate-50/60 transition-colors">
+                    <div className="flex flex-wrap justify-between items-start gap-2">
+                      <div>
+                        <span className="inline-block mb-1.5 px-3 py-1 rounded-md bg-[#F5F5DC] border border-amber-300 text-base font-extrabold font-mono text-stone-900">
+                          Pedido #{order.id.slice(0, 8)}
+                        </span>
+                        <h2 className="font-bold text-base">
+                          {order.order.customer.name}{' '}
+                          <span className="font-normal text-slate-600">({order.order.customer.phone})</span>
+                        </h2>
+                        <p className="text-xs text-slate-600">
+                          {order.order.customer.document && (
+                            <>
+                              CPF/CNPJ: <span className="font-mono font-semibold">{order.order.customer.document}</span>
+                              {order.order.customer.stateRegistration
+                                ? ` • IE: ${order.order.customer.stateRegistration}`
+                                : ''}{' '}
+                              •{' '}
+                            </>
+                          )}
+                          E-mail: {order.order.customer.email}
                         </p>
-                      )}
-                      <p className="text-xs text-slate-600">
-                        Entrega: {order.order.deliveryAddress} — CEP {order.order.deliveryCep}
-                      </p>
-                    </div>
-                    <div className="text-right">
-                      <span className={`inline-block px-3.5 py-1.5 rounded-full text-xs font-bold shadow-xs ${STATUS_BADGE_CLASSES[order.status] || 'bg-slate-200 text-slate-800'}`}>
-                        {STATUS_LABELS[order.status]}
-                      </span>
-                      <p className="text-xs text-slate-500 mt-1">
-                        Pagamento: <strong>{PAYMENT_LABELS[order.paymentMethod]}</strong>
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="text-sm space-y-1">
-                    {order.items.map((item) => (
-                      <div key={item.id} className="flex justify-between text-slate-700">
-                        <span>{item.quantity}x {item.productName}</span>
-                        <span>R$ {(item.unitPrice * item.quantity).toFixed(2)}</span>
+                        <p className="text-xs text-slate-500">
+                          Entrega: {order.order.deliveryAddress} — CEP {order.order.deliveryCep}
+                        </p>
                       </div>
-                    ))}
-                    <div className="flex justify-between text-xs text-slate-500 pt-2 border-t">
-                      <span>Modalidade: {order.fulfillmentType === 'PICKUP' ? 'Retirada' : `Entrega (${order.vehicleCategory})`}</span>
-                      <span>Frete: R$ {order.freightCost.toFixed(2)}</span>
-                    </div>
-                    <div className="flex justify-between font-bold text-base pt-1">
-                      <span>Total a cobrar:</span>
-                      <span className="text-emerald-700">R$ {(order.subtotal + order.freightCost).toFixed(2)}</span>
-                    </div>
-                  </div>
 
-                  <div className="flex flex-wrap gap-2 pt-2 border-t">
-                    <button onClick={() => updateStatus(order.id, 'CONFIRMED')} className="px-3 py-1.5 text-xs font-medium rounded bg-blue-600 text-white">
-                      Confirmar
-                    </button>
-                    <button onClick={() => updateStatus(order.id, 'OUT_FOR_DELIVERY')} className="px-3 py-1.5 text-xs font-medium rounded bg-amber-600 text-white">
-                      Saiu para Entrega
-                    </button>
-                    <button onClick={() => updateStatus(order.id, 'DELIVERED')} className="px-3 py-1.5 text-xs font-medium rounded bg-emerald-600 text-white">
-                      Confirmar Entrega
-                    </button>
+                      <div className="text-right">
+                        <span
+                          className={`inline-block px-3.5 py-1.5 rounded-full text-xs font-bold ${
+                            STATUS_BADGE_CLASSES[order.status] || 'bg-slate-200 text-slate-800'
+                          }`}
+                        >
+                          {STATUS_LABELS[order.status]}
+                        </span>
+                        <p className="text-xs text-slate-500 mt-1">
+                          Pagamento: <strong>{PAYMENT_LABELS[order.paymentMethod]}</strong>
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Itens e Totais */}
+                    <div className="text-sm space-y-1 bg-slate-50 p-3 rounded border border-slate-100">
+                      {order.items.map((item) => (
+                        <div key={item.id} className="flex justify-between text-slate-700 text-xs">
+                          <span>
+                            {item.quantity}x {item.productName}
+                          </span>
+                          <span>R$ {(item.unitPrice * item.quantity).toFixed(2)}</span>
+                        </div>
+                      ))}
+                      <div className="flex justify-between text-xs text-slate-500 pt-1.5 border-t border-slate-200">
+                        <span>
+                          {order.fulfillmentType === 'PICKUP'
+                            ? 'Retirada na Loja'
+                            : `Entrega (${order.vehicleCategory})`}
+                        </span>
+                        <span>Frete: R$ {order.freightCost.toFixed(2)}</span>
+                      </div>
+                      <div className="flex justify-between font-bold text-sm pt-1">
+                        <span>Total a cobrar:</span>
+                        <span className="text-emerald-700">
+                          R$ {(order.subtotal + order.freightCost).toFixed(2)}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Zona Drag & Drop para Nota Fiscal (PDF) */}
+                    <div
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setDragOverOrderId(order.id);
+                      }}
+                      onDragLeave={() => setDragOverOrderId(null)}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        setDragOverOrderId(null);
+                        const file = e.dataTransfer.files?.[0];
+                        if (file) handleInvoiceUpload(order.id, file);
+                      }}
+                      className={`border-2 border-dashed rounded-md p-3 text-xs flex flex-wrap items-center justify-between gap-2 transition-colors ${
+                        dragOverOrderId === order.id
+                          ? 'border-amber-500 bg-amber-50'
+                          : order.invoiceUrl
+                          ? 'border-emerald-300 bg-emerald-50/50'
+                          : 'border-slate-300 bg-white'
+                      }`}
+                    >
+                      <div>
+                        {uploadingOrderId === order.id ? (
+                          <span className="font-semibold text-amber-700">Enviando Nota Fiscal e disparando e-mail...</span>
+                        ) : order.invoiceUrl ? (
+                          <span className="text-emerald-800 font-semibold">
+                            ✓ Nota Fiscal anexada e enviada para {order.order.customer.email}
+                          </span>
+                        ) : (
+                          <span className="text-slate-600">
+                            Arraste o <strong>PDF da Nota Fiscal</strong> aqui para anexar e enviar por e-mail
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        {order.invoiceUrl && (
+                          <a
+                            href={order.invoiceUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="px-2.5 py-1 rounded bg-emerald-700 text-white font-semibold hover:bg-emerald-800"
+                          >
+                            Ver PDF
+                          </a>
+                        )}
+                        <label className="cursor-pointer px-2.5 py-1 rounded bg-slate-200 hover:bg-slate-300 text-slate-800 font-semibold">
+                          {order.invoiceUrl ? 'Substituir PDF' : 'Selecionar PDF'}
+                          <input
+                            type="file"
+                            accept="application/pdf"
+                            className="hidden"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (file) handleInvoiceUpload(order.id, file);
+                            }}
+                          />
+                        </label>
+                      </div>
+                    </div>
+
+                    {/* Botões de Status */}
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <button
+                        onClick={() => updateStatus(order.id, 'CONFIRMED')}
+                        className="px-3 py-1.5 text-xs font-medium rounded bg-blue-600 text-white hover:bg-blue-700"
+                      >
+                        Confirmar
+                      </button>
+                      <button
+                        onClick={() => updateStatus(order.id, 'OUT_FOR_DELIVERY')}
+                        className="px-3 py-1.5 text-xs font-medium rounded bg-amber-600 text-white hover:bg-amber-700"
+                      >
+                        Saiu para Entrega
+                      </button>
+                      <button
+                        onClick={() => updateStatus(order.id, 'DELIVERED')}
+                        className="px-3 py-1.5 text-xs font-medium rounded bg-emerald-600 text-white hover:bg-emerald-700"
+                      >
+                        Confirmar Entrega
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))
+                ))}
+              </div>
             )}
           </div>
         )}
@@ -353,7 +532,7 @@ export default function LojistaPage() {
         {/* ABA 2: ESTOQUE E PREÇOS */}
         {tab === 'catalog' && (
           <div className="space-y-6">
-            <form onSubmit={handleSaveItem} className="bg-white p-5 rounded-lg border shadow-sm space-y-3">
+            <form onSubmit={handleSaveItem} className="bg-white p-5 rounded-lg border space-y-3">
               <h3 className="font-bold text-sm">Adicionar ou Atualizar Produto do Catálogo Mestre</h3>
               <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
                 <select
@@ -390,7 +569,7 @@ export default function LojistaPage() {
               </button>
             </form>
 
-            <div className="bg-white rounded-lg border shadow-sm overflow-hidden">
+            <div className="bg-white rounded-lg border overflow-hidden">
               <table className="w-full text-left text-sm">
                 <thead className="bg-slate-50 border-b text-xs uppercase text-slate-500">
                   <tr>
@@ -417,7 +596,7 @@ export default function LojistaPage() {
 
         {/* ABA 3: LOGÍSTICA E TARIFAS */}
         {tab === 'logistics' && (
-          <form onSubmit={handleSaveLogistics} className="bg-white p-6 rounded-lg border shadow-sm space-y-4">
+          <form onSubmit={handleSaveLogistics} className="bg-white p-6 rounded-lg border space-y-4">
             <h3 className="font-bold text-base">Configuração de Raio e Tarifas por Veículo</h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
               <div>

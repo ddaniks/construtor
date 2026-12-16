@@ -1,13 +1,22 @@
 import Fastify, { FastifyRequest, FastifyReply } from 'fastify';
 import cors from '@fastify/cors';
 import jwt from '@fastify/jwt';
+import multipart from '@fastify/multipart';
+import fastifyStatic from '@fastify/static';
 import bcrypt from 'bcryptjs';
+import nodemailer from 'nodemailer';
+import fs from 'fs';
+import path from 'path';
+import { pipeline } from 'stream/promises';
 import { PrismaClient, PaymentMethod, SubOrderStatus, UserRole, VehicleCategory } from '@prisma/client';
 import { simulateMultiStoreCart, CartItemInput } from './services/checkoutService';
 import 'dotenv/config';
 
 const app = Fastify({ logger: true });
 const prisma = new PrismaClient();
+
+const uploadsDir = path.join(process.cwd(), 'uploads', 'invoices');
+fs.mkdirSync(uploadsDir, { recursive: true });
 
 app.register(cors, {
   origin: true,
@@ -18,6 +27,15 @@ app.register(jwt, {
   secret: process.env.JWT_SECRET || 'construtor_mvp_super_secret_key_2026',
 });
 
+app.register(multipart, {
+  limits: { fileSize: 10 * 1024 * 1024 }, // Máximo 10MB
+});
+
+app.register(fastifyStatic, {
+  root: path.join(process.cwd(), 'uploads'),
+  prefix: '/uploads/',
+});
+
 async function authenticate(request: FastifyRequest, reply: FastifyReply) {
   try {
     await request.jwtVerify();
@@ -26,13 +44,48 @@ async function authenticate(request: FastifyRequest, reply: FastifyReply) {
   }
 }
 
+async function sendInvoiceEmail(params: {
+  to: string;
+  customerName: string;
+  storeName: string;
+  orderShortId: string;
+  pdfPath: string;
+  fileName: string;
+}) {
+  if (!process.env.SMTP_HOST || !process.env.SMTP_USER || !process.env.SMTP_PASS) {
+    app.log.info(
+      `[E-MAIL SIMULADO] Nota Fiscal (${params.fileName}) pronta para envio a ${params.to} (Pedido #${params.orderShortId}). Configure SMTP_HOST/SMTP_USER/SMTP_PASS no .env para envio real.`
+    );
+    return false;
+  }
+
+  const transporter = nodemailer.createTransport({
+    host: process.env.SMTP_HOST,
+    port: Number(process.env.SMTP_PORT) || 587,
+    secure: Number(process.env.SMTP_PORT) === 465,
+    auth: {
+      user: process.env.SMTP_USER,
+      pass: process.env.SMTP_PASS,
+    },
+  });
+
+  await transporter.sendMail({
+    from: `"${params.storeName} via Construtor" <${process.env.SMTP_USER}>`,
+    to: params.to,
+    subject: `Nota Fiscal do Pedido #${params.orderShortId} - ${params.storeName}`,
+    text: `Olá, ${params.customerName}!\n\nSegue em anexo a Nota Fiscal referente ao seu pedido #${params.orderShortId} realizado na loja ${params.storeName}.\n\nObrigado por comprar pelo Construtor!`,
+    attachments: [{ filename: params.fileName, path: params.pdfPath }],
+  });
+
+  return true;
+}
+
 app.get('/health', async () => {
   const storesCount = await prisma.store.count();
   const productsCount = await prisma.product.count();
   return { status: 'ok', database: 'connected', stores: storesCount, products: productsCount };
 });
 
-// Cadastro de Cliente ou Lojista
 app.post('/auth/register', async (request, reply) => {
   const { name, email, phone, password, role, storeData } = request.body as {
     name: string;
@@ -51,9 +104,7 @@ app.post('/auth/register', async (request, reply) => {
   };
 
   const existing = await prisma.user.findUnique({ where: { email } });
-  if (existing) {
-    return reply.status(400).send({ error: 'Este e-mail já está cadastrado.' });
-  }
+  if (existing) return reply.status(400).send({ error: 'Este e-mail já está cadastrado.' });
 
   const passwordHash = await bcrypt.hash(password, 10);
   const userRole = role === 'MERCHANT' ? 'MERCHANT' : 'CUSTOMER';
@@ -75,7 +126,7 @@ app.post('/auth/register', async (request, reply) => {
                 address: storeData.address,
                 latitude: storeData.latitude ?? -23.48,
                 longitude: storeData.longitude ?? -46.65,
-                approved: false, // Aguarda aprovação do Admin
+                approved: false,
               },
             },
           }
@@ -91,7 +142,6 @@ app.post('/auth/register', async (request, reply) => {
   });
 });
 
-// Login
 app.post('/auth/login', async (request, reply) => {
   const { email, password } = request.body as { email: string; password: string };
 
@@ -111,20 +161,14 @@ app.post('/auth/login', async (request, reply) => {
   };
 });
 
-// Catálogo Mestre público
 app.get('/products', async () => {
   return prisma.product.findMany({ orderBy: { name: 'asc' } });
 });
 
-// Lojas aprovadas
 app.get('/stores', async () => {
-  return prisma.store.findMany({
-    where: { approved: true },
-    orderBy: { name: 'asc' },
-  });
+  return prisma.store.findMany({ where: { approved: true }, orderBy: { name: 'asc' } });
 });
 
-// Ofertas ativas
 app.get('/offers', async (request) => {
   const { search } = request.query as { search?: string };
   return prisma.storeItem.findMany({
@@ -152,7 +196,6 @@ app.get('/offers', async (request) => {
   });
 });
 
-// Simulação de carrinho
 app.post('/cart/simulate', async (request) => {
   const { latitude, longitude, items } = request.body as {
     latitude: number;
@@ -162,7 +205,6 @@ app.post('/cart/simulate', async (request) => {
   return simulateMultiStoreCart(latitude, longitude, items);
 });
 
-// Fechamento de pedido
 app.post('/orders', async (request, reply) => {
   const {
     customerName,
@@ -200,7 +242,12 @@ app.post('/orders', async (request, reply) => {
 
   const customer = await prisma.user.upsert({
     where: { email: customerEmail },
-    update: { name: customerName, phone: customerPhone, ...(customerDocument ? { document: customerDocument } : {}), ...(customerStateRegistration !== undefined ? { stateRegistration: customerStateRegistration } : {}) },
+    update: {
+      name: customerName,
+      phone: customerPhone,
+      ...(customerDocument ? { document: customerDocument } : {}),
+      ...(customerStateRegistration !== undefined ? { stateRegistration: customerStateRegistration } : {}),
+    },
     create: {
       name: customerName,
       email: customerEmail,
@@ -240,9 +287,7 @@ app.post('/orders', async (request, reply) => {
       },
     },
     include: {
-      subOrders: {
-        include: { store: { select: { name: true } }, items: true },
-      },
+      subOrders: { include: { store: { select: { name: true } }, items: true } },
     },
   });
 
@@ -271,7 +316,9 @@ app.get('/my-store/orders', { preHandler: [authenticate] }, async (request, repl
         select: {
           deliveryAddress: true,
           deliveryCep: true,
-          customer: { select: { name: true, phone: true, email: true, document: true, stateRegistration: true } },
+          customer: {
+            select: { name: true, phone: true, email: true, document: true, stateRegistration: true },
+          },
         },
       },
     },
@@ -281,7 +328,59 @@ app.get('/my-store/orders', { preHandler: [authenticate] }, async (request, repl
   return { store, orders };
 });
 
-// Lojista adiciona ou atualiza produto do catálogo mestre na sua loja
+// Upload Drag & Drop da Nota Fiscal (PDF) + Envio por e-mail
+app.post('/sub-orders/:id/invoice', { preHandler: [authenticate] }, async (request, reply) => {
+  const payload = request.user as { id: string; role: string };
+  const { id } = request.params as { id: string };
+
+  const subOrder = await prisma.subOrder.findUnique({
+    where: { id },
+    include: {
+      store: true,
+      order: { include: { customer: true } },
+    },
+  });
+
+  if (!subOrder) return reply.status(404).send({ error: 'Pedido não encontrado.' });
+  if (payload.role !== 'ADMIN' && subOrder.store.ownerId !== payload.id) {
+    return reply.status(403).send({ error: 'Sem permissão.' });
+  }
+
+  const file = await request.file();
+  if (!file) return reply.status(400).send({ error: 'Nenhum arquivo enviado.' });
+
+  if (file.mimetype !== 'application/pdf' && !file.filename.toLowerCase().endsWith('.pdf')) {
+    return reply.status(400).send({ error: 'Envie apenas arquivos em formato PDF.' });
+  }
+
+  const savedFileName = `NF_${subOrder.id.slice(0, 8)}_${Date.now()}.pdf`;
+  const savedFilePath = path.join(uploadsDir, savedFileName);
+
+  await pipeline(file.file, fs.createWriteStream(savedFilePath));
+
+  const invoiceUrl = `http://localhost:3333/uploads/invoices/${savedFileName}`;
+
+  const updated = await prisma.subOrder.update({
+    where: { id },
+    data: { invoiceUrl },
+  });
+
+  const emailSent = await sendInvoiceEmail({
+    to: subOrder.order.customer.email,
+    customerName: subOrder.order.customer.name,
+    storeName: subOrder.store.name,
+    orderShortId: subOrder.id.slice(0, 8),
+    pdfPath: savedFilePath,
+    fileName: savedFileName,
+  });
+
+  return {
+    subOrder: updated,
+    emailSent,
+    customerEmail: subOrder.order.customer.email,
+  };
+});
+
 app.post('/my-store/items', { preHandler: [authenticate] }, async (request, reply) => {
   const payload = request.user as { id: string };
   const { productId, price, stock } = request.body as {
@@ -300,7 +399,6 @@ app.post('/my-store/items', { preHandler: [authenticate] }, async (request, repl
   });
 });
 
-// Lojista atualiza tarifas de frete e raio de entrega
 app.patch('/my-store/logistics', { preHandler: [authenticate] }, async (request, reply) => {
   const payload = request.user as { id: string };
   const data = request.body as {
@@ -317,10 +415,7 @@ app.patch('/my-store/logistics', { preHandler: [authenticate] }, async (request,
   const store = await prisma.store.findFirst({ where: { ownerId: payload.id } });
   if (!store) return reply.status(404).send({ error: 'Loja não encontrada.' });
 
-  return prisma.store.update({
-    where: { id: store.id },
-    data,
-  });
+  return prisma.store.update({ where: { id: store.id }, data });
 });
 
 app.patch('/sub-orders/:id/status', { preHandler: [authenticate] }, async (request, reply) => {
@@ -345,9 +440,7 @@ app.patch('/sub-orders/:id/status', { preHandler: [authenticate] }, async (reque
 
 app.get('/admin/overview', { preHandler: [authenticate] }, async (request, reply) => {
   const payload = request.user as { role: string };
-  if (payload.role !== 'ADMIN') {
-    return reply.status(403).send({ error: 'Acesso exclusivo para administradores.' });
-  }
+  if (payload.role !== 'ADMIN') return reply.status(403).send({ error: 'Acesso exclusivo.' });
 
   const [stores, products] = await Promise.all([
     prisma.store.findMany({
