@@ -1,17 +1,20 @@
 import { PrismaClient, UserRole, VehicleCategory } from '@prisma/client';
+import bcrypt from 'bcryptjs';
 
 const prisma = new PrismaClient();
 
 async function main() {
+  const defaultPassword = await bcrypt.hash('123456', 10);
+
   // 1. Admin da plataforma
   await prisma.user.upsert({
     where: { email: 'admin@construtor.com' },
-    update: {},
+    update: { passwordHash: defaultPassword },
     create: {
       name: 'Daniel Admin',
       email: 'admin@construtor.com',
       phone: '11999990000',
-      passwordHash: 'hash_admin_mvp',
+      passwordHash: defaultPassword,
       role: UserRole.ADMIN,
     },
   });
@@ -19,30 +22,30 @@ async function main() {
   // 2. Dois Lojistas (Depósitos)
   const merchant1 = await prisma.user.upsert({
     where: { email: 'deposito.norte@construtor.com' },
-    update: {},
+    update: { passwordHash: defaultPassword },
     create: {
       name: 'Carlos Silva',
       email: 'deposito.norte@construtor.com',
       phone: '11988881111',
-      passwordHash: 'hash_lojista_1',
+      passwordHash: defaultPassword,
       role: UserRole.MERCHANT,
     },
   });
 
   const merchant2 = await prisma.user.upsert({
     where: { email: 'casa.obra@construtor.com' },
-    update: {},
+    update: { passwordHash: defaultPassword },
     create: {
       name: 'Fernanda Souza',
       email: 'casa.obra@construtor.com',
       phone: '11977772222',
-      passwordHash: 'hash_lojista_2',
+      passwordHash: defaultPassword,
       role: UserRole.MERCHANT,
     },
   });
 
-  // 3. Lojas com geolocalização e tabelas de frete por porte
-  const store1 = await prisma.store.upsert({
+  // 3. Lojas vinculadas aos seus respectivos donos
+  await prisma.store.upsert({
     where: { cnpj: '11111111000101' },
     update: {},
     create: {
@@ -65,7 +68,7 @@ async function main() {
     },
   });
 
-  const store2 = await prisma.store.upsert({
+  await prisma.store.upsert({
     where: { cnpj: '22222222000102' },
     update: {},
     create: {
@@ -88,53 +91,7 @@ async function main() {
     },
   });
 
-  // 4. Catálogo Mestre (Leve/Moto, Médio/Utilitário e Pesado/Caminhão)
-  const torneira = await prisma.product.create({
-    data: {
-      name: 'Torneira PVC Jardim 1/2" Tigre',
-      category: 'Hidráulica',
-      unit: 'unidade',
-      weightKg: 0.3,
-      minVehicle: VehicleCategory.MOTO,
-      description: 'Torneira de parede em PVC branco para área externa.',
-    },
-  });
-
-  const cimento = await prisma.product.create({
-    data: {
-      name: 'Cimento CP-II 50kg Votoran',
-      category: 'Básicos',
-      unit: 'saco 50kg',
-      weightKg: 50.0,
-      minVehicle: VehicleCategory.UTILITY,
-      description: 'Cimento Portland composto para uso geral em obras.',
-    },
-  });
-
-  const areia = await prisma.product.create({
-    data: {
-      name: 'Areia Média Lavada (1m³)',
-      category: 'Agregados',
-      unit: 'm³',
-      weightKg: 1500.0,
-      minVehicle: VehicleCategory.TRUCK,
-      description: 'Areia média lavada a granel para reboco e concreto.',
-    },
-  });
-
-  // 5. Estoque e preços distintos em cada loja
-  await prisma.storeItem.createMany({
-    data: [
-      { storeId: store1.id, productId: torneira.id, price: 14.9, stock: 45 },
-      { storeId: store1.id, productId: cimento.id, price: 34.5, stock: 120 },
-      { storeId: store1.id, productId: areia.id, price: 135.0, stock: 30 },
-      { storeId: store2.id, productId: torneira.id, price: 12.5, stock: 60 },
-      { storeId: store2.id, productId: cimento.id, price: 36.0, stock: 80 },
-      { storeId: store2.id, productId: areia.id, price: 128.0, stock: 25 },
-    ],
-  });
-
-  console.log('Seed concluído com sucesso!');
+  console.log('Senhas atualizadas com hash seguro (senha: 123456)!');
 }
 
 main()
