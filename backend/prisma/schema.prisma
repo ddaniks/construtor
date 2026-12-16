@@ -1,0 +1,158 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  CUSTOMER
+  MERCHANT
+  ADMIN
+}
+
+enum VehicleCategory {
+  MOTO
+  UTILITY
+  TRUCK
+}
+
+enum FulfillmentType {
+  STORE_FLEET
+  PICKUP
+  PLATFORM_DRIVER
+}
+
+enum PaymentMethod {
+  PIX_DELIVERY
+  CARD_DELIVERY
+  CASH
+  STORE_PICKUP
+}
+
+enum SubOrderStatus {
+  PENDING
+  CONFIRMED
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELED
+}
+
+model User {
+  id           String   @id @default(uuid())
+  name         String
+  email        String   @unique
+  phone        String
+  passwordHash String
+  role         UserRole @default(CUSTOMER)
+  createdAt    DateTime @default(now())
+  stores       Store[]
+  orders       Order[]
+  driver       Driver?
+}
+
+model Store {
+  id                String      @id @default(uuid())
+  ownerId           String
+  name              String
+  cnpj              String      @unique
+  cep               String
+  address           String
+  latitude          Float
+  longitude         Float
+  deliveryRadiusKm  Float       @default(10.0)
+  motoBaseFreight   Float?      @default(8.0)
+  motoFreightPerKm  Float?      @default(1.5)
+  utilBaseFreight   Float?      @default(25.0)
+  utilFreightPerKm  Float?      @default(3.0)
+  truckBaseFreight  Float?      @default(60.0)
+  truckFreightPerKm Float?      @default(5.0)
+  allowPickup       Boolean     @default(true)
+  approved          Boolean     @default(false)
+  createdAt         DateTime    @default(now())
+  owner             User        @relation(fields: [ownerId], references: [id])
+  items             StoreItem[]
+  subOrders         SubOrder[]
+}
+
+model Product {
+  id          String          @id @default(uuid())
+  name        String
+  category    String
+  unit        String
+  weightKg    Float           @default(1.0)
+  minVehicle  VehicleCategory @default(MOTO)
+  description String?
+  imageUrl    String?
+  createdAt   DateTime        @default(now())
+  storeItems  StoreItem[]
+}
+
+model StoreItem {
+  id        String   @id @default(uuid())
+  storeId   String
+  productId String
+  price     Float
+  stock     Int      @default(0)
+  active    Boolean  @default(true)
+  updatedAt DateTime @updatedAt
+  store     Store    @relation(fields: [storeId], references: [id])
+  product   Product  @relation(fields: [productId], references: [id])
+
+  @@unique([storeId, productId])
+}
+
+model Order {
+  id              String     @id @default(uuid())
+  customerId      String
+  deliveryAddress String
+  deliveryCep     String
+  latitude        Float
+  longitude       Float
+  totalAmount     Float
+  createdAt       DateTime   @default(now())
+  customer        User       @relation(fields: [customerId], references: [id])
+  subOrders       SubOrder[]
+}
+
+model SubOrder {
+  id              String          @id @default(uuid())
+  orderId         String
+  storeId         String
+  driverId        String?
+  vehicleCategory VehicleCategory @default(MOTO)
+  fulfillmentType FulfillmentType @default(STORE_FLEET)
+  paymentMethod   PaymentMethod
+  freightCost     Float
+  subtotal        Float
+  status          SubOrderStatus  @default(PENDING)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  order           Order           @relation(fields: [orderId], references: [id])
+  store           Store           @relation(fields: [storeId], references: [id])
+  driver          Driver?         @relation(fields: [driverId], references: [id])
+  items           SubOrderItem[]
+}
+
+model SubOrderItem {
+  id          String   @id @default(uuid())
+  subOrderId  String
+  productId   String
+  productName String
+  unitPrice   Float
+  quantity    Int
+  subOrder    SubOrder @relation(fields: [subOrderId], references: [id])
+}
+
+model Driver {
+  id              String          @id @default(uuid())
+  userId          String          @unique
+  vehicleCategory VehicleCategory @default(MOTO)
+  plate           String?
+  active          Boolean         @default(false)
+  createdAt       DateTime        @default(now())
+  user            User            @relation(fields: [userId], references: [id])
+  subOrders       SubOrder[]
+}
