@@ -46,6 +46,7 @@ interface Store {
 interface SubOrder {
   id: string;
   vehicleCategory: string;
+  vehicleTrips?: number;
   fulfillmentType: string;
   paymentMethod: string;
   freightCost: number;
@@ -544,7 +545,7 @@ export default function LojistaPage() {
                         <span>
                           {order.fulfillmentType === 'PICKUP'
                             ? 'Retirada na Loja'
-                            : `Entrega (${order.vehicleCategory})`}
+                            : `Entrega (${order.vehicleTrips && order.vehicleTrips > 1 ? `${order.vehicleTrips}x ` : ``}${order.vehicleCategory})`}
                         </span>
                         <span>Frete: R$ {order.freightCost.toFixed(2)}</span>
                       </div>

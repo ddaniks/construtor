@@ -14,6 +14,8 @@ const VEHICLE_RANK: Record<VehicleCategory, number> = {
   TRUCK: 3,
 };
 
+const MAX_TRIPS_PER_ORDER = 3;
+
 function calculateDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const R = 6371;
   const dLat = ((lat2 - lat1) * Math.PI) / 180;
@@ -90,25 +92,58 @@ export async function simulateMultiStoreCart(
     const distanceKm = calculateDistanceKm(customerLat, customerLon, store.latitude, store.longitude);
     const withinRadius = distanceKm <= store.deliveryRadiusKm;
 
-    // Filtra veículos que atendem ao porte mínimo do item E suportam o peso total do pedido
-    const candidates: { category: VehicleCategory; maxWeight: number; base: number; perKm: number }[] = [
-      { category: 'MOTO', maxWeight: store.motoMaxWeightKg, base: store.motoBaseFreight, perKm: store.motoFreightPerKm },
-      { category: 'UTILITY', maxWeight: store.utilMaxWeightKg, base: store.utilBaseFreight, perKm: store.utilFreightPerKm },
-      { category: 'TRUCK', maxWeight: store.truckMaxWeightKg, base: store.truckBaseFreight, perKm: store.truckFreightPerKm },
+    const fleetCandidates = [
+      {
+        category: 'MOTO' as VehicleCategory,
+        available: store.hasMoto && store.motoMaxWeightKg > 0,
+        maxWeight: store.motoMaxWeightKg,
+        base: store.motoBaseFreight,
+        perKm: store.motoFreightPerKm,
+      },
+      {
+        category: 'UTILITY' as VehicleCategory,
+        available: store.hasUtility && store.utilMaxWeightKg > 0,
+        maxWeight: store.utilMaxWeightKg,
+        base: store.utilBaseFreight,
+        perKm: store.utilFreightPerKm,
+      },
+      {
+        category: 'TRUCK' as VehicleCategory,
+        available: store.hasTruck && store.truckMaxWeightKg > 0,
+        maxWeight: store.truckMaxWeightKg,
+        base: store.truckBaseFreight,
+        perKm: store.truckFreightPerKm,
+      },
     ];
 
-    const validVehicles = candidates.filter(
-      (v) => VEHICLE_RANK[v.category] >= VEHICLE_RANK[minVehicleByItem] && totalWeightKg <= v.maxWeight
-    );
+    // Filtra veículos disponíveis na frota da loja que atendem ao porte mínimo do produto
+    // e calculam até MAX_TRIPS_PER_ORDER (3) viagens
+    const viableOptions = fleetCandidates
+      .filter((v) => v.available && VEHICLE_RANK[v.category] >= VEHICLE_RANK[minVehicleByItem])
+      .map((v) => {
+        const trips = Math.max(1, Math.ceil(totalWeightKg / v.maxWeight));
+        const singleTripCost = v.base + distanceKm * v.perKm;
+        const totalFreight = Number((singleTripCost * trips).toFixed(2));
+        return {
+          category: v.category,
+          trips,
+          totalFreight,
+          maxCapacityForOrder: Number((v.maxWeight * MAX_TRIPS_PER_ORDER).toFixed(2)),
+        };
+      })
+      .filter((opt) => opt.trips <= MAX_TRIPS_PER_ORDER)
+      .sort((a, b) => a.totalFreight - b.totalFreight);
 
-    const chosenVehicle = validVehicles[0] || null;
-    const exceedsMaxWeight = fulfillmentType === 'DELIVERY' && !chosenVehicle;
+    const bestOption = viableOptions[0] || null;
+    const exceedsMaxCapacity = fulfillmentType === 'DELIVERY' && !bestOption;
 
-    let freightCost = 0;
-    if (fulfillmentType === 'DELIVERY' && chosenVehicle) {
-      freightCost = Number((chosenVehicle.base + distanceKm * chosenVehicle.perKm).toFixed(2));
-    }
+    // Capacidade máxima teórica da loja considerando até 3 viagens do maior veículo ativo
+    const activeMaxWeights = fleetCandidates
+      .filter((v) => v.available && VEHICLE_RANK[v.category] >= VEHICLE_RANK[minVehicleByItem])
+      .map((v) => v.maxWeight * MAX_TRIPS_PER_ORDER);
+    const maxSupportedWeightKg = activeMaxWeights.length > 0 ? Math.max(...activeMaxWeights) : 0;
 
+    const freightCost = fulfillmentType === 'DELIVERY' && bestOption ? bestOption.totalFreight : 0;
     const groupTotal = Number((itemsSubtotal + freightCost).toFixed(2));
     grandTotal = Number((grandTotal + groupTotal).toFixed(2));
 
@@ -120,9 +155,10 @@ export async function simulateMultiStoreCart(
       allowPickup: store.allowPickup,
       fulfillmentType,
       totalWeightKg,
-      exceedsMaxWeight,
-      maxSupportedWeightKg: store.truckMaxWeightKg,
-      vehicleCategory: chosenVehicle ? chosenVehicle.category : 'TRUCK',
+      exceedsMaxCapacity,
+      maxSupportedWeightKg,
+      vehicleCategory: bestOption ? bestOption.category : minVehicleByItem,
+      vehicleTrips: bestOption ? bestOption.trips : 1,
       itemsSubtotal,
       freightCost,
       groupTotal,

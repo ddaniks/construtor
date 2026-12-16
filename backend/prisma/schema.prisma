@@ -126,7 +126,8 @@ model SubOrder {
   orderId         String
   storeId         String
   driverId        String?
-  vehicleCategory VehicleCategory @default(MOTO)
+  vehicleCategory VehicleCategory
+  vehicleTrips    Int             @default(1) @default(MOTO)
   fulfillmentType FulfillmentType @default(STORE_FLEET)
   paymentMethod   PaymentMethod
   freightCost     Float

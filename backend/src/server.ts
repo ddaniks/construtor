@@ -250,6 +250,11 @@ app.post('/orders', async (request, reply) => {
       error: 'O peso total dos itens excede a capacidade máxima de entrega da loja.',
     });
   }
+  if (simulation.groups.some((g) => g.exceedsMaxCapacity)) {
+    return reply.status(400).send({
+      error: 'Um ou mais grupos excedem a capacidade máxima de carga/viagens da frota da loja.',
+    });
+  }
   if (simulation.groups.some((g) => !g.withinRadius && g.fulfillmentType !== 'PICKUP')) {
     return reply.status(400).send({
       error: 'Uma ou mais lojas estão fora do raio de entrega para este endereço.',
@@ -287,6 +292,7 @@ app.post('/orders', async (request, reply) => {
         create: simulation.groups.map((group) => ({
           storeId: group.storeId,
           vehicleCategory: group.vehicleCategory,
+          vehicleTrips: group.vehicleTrips,
           fulfillmentType: group.fulfillmentType,
           paymentMethod,
           freightCost: group.freightCost,
