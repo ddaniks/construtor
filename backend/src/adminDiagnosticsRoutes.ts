@@ -409,7 +409,7 @@ export async function adminDiagnosticsRoutes(app: FastifyInstance) {
       }
 
       return {
-        message: `Obra ${projCode} validada com ${dbProj.stages.length} etapas e R$ ${dbProj.quotes[0].totalAmount} vinculados.`,
+        message: `Obra ${projCode} validada com ${dbProj.stages.length} etapas e R$ ${dbProj.quotes[0]?.totalAmount ?? 0} vinculados.`,
         checkedFields: {
           codigoObra: dbProj.code,
           etapasGravadas: dbProj.stages.length,

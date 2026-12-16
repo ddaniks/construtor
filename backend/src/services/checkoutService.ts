@@ -82,7 +82,7 @@ export async function simulateMultiStoreCart(
     group.itemsSubtotal = Number((group.itemsSubtotal + lineSubtotal).toFixed(2));
     group.totalWeightKg = Number((group.totalWeightKg + lineWeight).toFixed(2));
 
-    if (VEHICLE_RANK[dbItem.product.minVehicle] > VEHICLE_RANK[group.minVehicleByItem]) {
+    if (VEHICLE_RANK[dbItem.product.minVehicle] > VEHICLE_RANK[(group.minVehicleByItem as VehicleCategory) ?? 'MOTO']) {
       group.minVehicleByItem = dbItem.product.minVehicle;
     }
   }
@@ -124,7 +124,7 @@ export async function simulateMultiStoreCart(
     ];
 
     const viableOptions = fleetCandidates
-      .filter((v) => v.available && VEHICLE_RANK[v.category] >= VEHICLE_RANK[minVehicleByItem])
+      .filter((v) => v.available && VEHICLE_RANK[v.category] >= VEHICLE_RANK[(minVehicleByItem as VehicleCategory) ?? 'MOTO'])
       .map((v) => {
         const trips = Math.max(1, Math.ceil(totalWeightKg / v.maxWeight));
         const singleTripCost = v.base + distanceKm * v.perKm;
@@ -142,7 +142,7 @@ export async function simulateMultiStoreCart(
     const exceedsMaxCapacity = fulfillmentType === 'DELIVERY' && !bestOption;
 
     const activeMaxWeights = fleetCandidates
-      .filter((v) => v.available && VEHICLE_RANK[v.category] >= VEHICLE_RANK[minVehicleByItem])
+      .filter((v) => v.available && VEHICLE_RANK[v.category] >= VEHICLE_RANK[(minVehicleByItem as VehicleCategory) ?? 'MOTO'])
       .map((v) => v.maxWeight * MAX_TRIPS_PER_ORDER);
     const maxSupportedWeightKg = activeMaxWeights.length > 0 ? Math.max(...activeMaxWeights) : 0;
 

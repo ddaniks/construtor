@@ -253,7 +253,7 @@ app.post('/orders', async (request, reply) => {
 
   const simulation = await simulateMultiStoreCart(latitude, longitude, items);
 
-  if (simulation.groups.some((g) => g.exceedsMaxWeight)) {
+  if (simulation.groups.some((g: any) => g.exceedsMaxWeight)) {
     return reply.status(400).send({
       error: 'O peso total dos itens excede a capacidade máxima de entrega da loja.',
     });
@@ -307,7 +307,7 @@ app.post('/orders', async (request, reply) => {
           freightCost: group.freightCost,
           subtotal: group.itemsSubtotal,
           items: {
-            create: group.items.map((item) => ({
+            create: group.items.map((item: any) => ({
               productId: item.productId,
               productName: item.productName,
               unitPrice: item.unitPrice,
