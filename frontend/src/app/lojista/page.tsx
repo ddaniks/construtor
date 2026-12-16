@@ -315,6 +315,14 @@ export default function LojistaPage() {
     );
   });
 
+  const masterSuggestions = customName.trim().length >= 2
+    ? masterProducts.filter((p) => {
+        const terms = customName.trim().toLowerCase().split(/\s+/);
+        const target = `${p.name} ${p.category}`.toLowerCase();
+        return terms.some((t) => t.length >= 2 && target.includes(t));
+      }).slice(0, 4)
+    : [];
+
   if (loading) return <div className="min-h-screen flex items-center justify-center text-sm">Carregando painel...</div>;
 
   return (
@@ -703,6 +711,35 @@ export default function LojistaPage() {
                     className="md:col-span-3 border rounded px-3 py-2 text-sm bg-white"
                   />
                 </div>
+                {masterSuggestions.length > 0 && (
+                  <div className="bg-white border border-amber-400 rounded-md p-3 space-y-2">
+                    <p className="text-xs font-bold text-amber-900">
+                      Itens parecidos já existem no Catálogo Mestre (clique para usar sem duplicar):
+                    </p>
+                    <div className="divide-y divide-slate-100">
+                      {masterSuggestions.map((sug) => (
+                        <div key={sug.id} className="py-1.5 flex items-center justify-between gap-2 text-xs">
+                          <span>
+                            <strong>{sug.name}</strong> ({sug.unit}) — Master: {sug.category}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedProductId(sug.id);
+                              if (customPrice) setNewPrice(customPrice);
+                              if (customStock) setNewStock(customStock);
+                              setCustomName('');
+                              setShowNewProductForm(false);
+                            }}
+                            className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shrink-0"
+                          >
+                            Usar este item
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <button type="submit" className="bg-amber-600 hover:bg-amber-700 text-white font-bold px-4 py-2 rounded text-xs">
                   Criar Produto e Publicar na Loja
                 </button>
