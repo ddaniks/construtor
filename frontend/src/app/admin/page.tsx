@@ -366,8 +366,8 @@ export default function AdminSuperDashboardPage() {
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 text-xs no-print">
-                <div>
+              <div className="flex flex-wrap items-end gap-2.5 text-xs no-print">
+                <div className="min-w-[170px]">
                   <label className="block text-slate-400 font-bold mb-1">Filtrar por Depósito</label>
                   <select
                     value={finStoreFilter}
@@ -383,7 +383,7 @@ export default function AdminSuperDashboardPage() {
                   </select>
                 </div>
 
-                <div>
+                <div className="min-w-[170px]">
                   <label className="block text-slate-400 font-bold mb-1">Buscar Cliente</label>
                   <input
                     type="text"
@@ -395,29 +395,29 @@ export default function AdminSuperDashboardPage() {
                   />
                 </div>
 
-                <div className="lg:col-span-2 space-y-1.5">
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="block text-slate-400 font-bold mb-1">Data Início</label>
-                      <input
-                        type="date"
-                        value={finDateFrom}
-                        onChange={(e) => { setFinQuickPeriod(''); setFinDateFrom(e.target.value); }}
-                        className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-slate-400 font-bold mb-1">Data Fim</label>
-                      <input
-                        type="date"
-                        value={finDateTo}
-                        onChange={(e) => { setFinQuickPeriod(''); setFinDateTo(e.target.value); }}
-                        className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white"
-                      />
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1.5 pt-0.5">
-                    <span className="text-[10px] text-slate-400 font-bold mr-1">Período rápido:</span>
+                <div>
+                  <label className="block text-slate-400 font-bold mb-1">Data Início</label>
+                  <input
+                    type="date"
+                    value={finDateFrom}
+                    onChange={(e) => { setFinQuickPeriod(''); setFinDateFrom(e.target.value); }}
+                    className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-400 font-bold mb-1">Data Fim</label>
+                  <input
+                    type="date"
+                    value={finDateTo}
+                    onChange={(e) => { setFinQuickPeriod(''); setFinDateTo(e.target.value); }}
+                    className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-400 font-bold mb-1">Período</label>
+                  <div className="flex items-center gap-1">
                     {[
                       { id: 'DAY', label: 'Dia' },
                       { id: 'WEEK', label: 'Semana' },
@@ -428,7 +428,7 @@ export default function AdminSuperDashboardPage() {
                         key={p.id}
                         type="button"
                         onClick={() => applyQuickPeriod(p.id as any)}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-colors ${
+                        className={`px-2.5 py-2 rounded-xl font-extrabold transition-colors ${
                           finQuickPeriod === p.id
                             ? 'bg-amber-500 text-slate-950'
                             : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
@@ -440,11 +440,11 @@ export default function AdminSuperDashboardPage() {
                   </div>
                 </div>
 
-                <div className="flex items-end gap-2">
+                <div className="ml-auto flex items-center gap-2">
                   <button
                     type="button"
                     onClick={loadFinancials}
-                    className="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black py-2 rounded-xl"
+                    className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black px-4 py-2 rounded-xl"
                   >
                     🔍 Filtrar
                   </button>
@@ -458,7 +458,7 @@ export default function AdminSuperDashboardPage() {
                       setFinQuickPeriod('');
                       setFinStatusFilter('ALL');
                     }}
-                    className="bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold px-3 py-2 rounded-xl"
+                    className="bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold px-3.5 py-2 rounded-xl"
                   >
                     Limpar
                   </button>
