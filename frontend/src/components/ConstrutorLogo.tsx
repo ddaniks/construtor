@@ -5,9 +5,14 @@ import React from 'react';
 interface ConstrutorLogoProps {
   compact?: boolean;
   darkText?: boolean;
+  onOrange?: boolean;
 }
 
-export function ConstrutorLogo({ compact = false, darkText = false }: ConstrutorLogoProps) {
+export function ConstrutorLogo({
+  compact = false,
+  darkText = false,
+  onOrange = false,
+}: ConstrutorLogoProps) {
   return (
     <div className="inline-flex items-center gap-2.5 select-none">
       {/* Símbolo: Tenda de Obra + Pá de Pedreiro */}
@@ -17,22 +22,22 @@ export function ConstrutorLogo({ compact = false, darkText = false }: Construtor
         viewBox="0 0 100 100"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
-        className="shrink-0"
+        className="shrink-0 drop-shadow-xs"
         aria-hidden="true"
       >
         {/* Fundo/Sombra interna da tenda */}
-        <path d="M18 42L50 16L82 42V82H18V42Z" fill="#1E293B" />
-        {/* Cobertura da Tenda (Âmbar / Laranja Construção) */}
+        <path d="M18 42L50 16L82 42V82H18V42Z" fill="#0F172A" />
+        {/* Cobertura da Tenda */}
         <path
           d="M12 42L50 12L88 42H12Z"
-          fill="#F59E0B"
+          fill="#FBBF24"
           stroke="#0F172A"
-          strokeWidth="4"
+          strokeWidth="4.5"
           strokeLinejoin="round"
         />
         <path
           d="M50 12L32 42H68L50 12Z"
-          fill="#FBBF24"
+          fill="#FEF3C7"
           stroke="#0F172A"
           strokeWidth="3.5"
           strokeLinejoin="round"
@@ -44,7 +49,7 @@ export function ConstrutorLogo({ compact = false, darkText = false }: Construtor
           width="72"
           height="9"
           rx="1.5"
-          fill="#D97706"
+          fill="#F59E0B"
           stroke="#0F172A"
           strokeWidth="3.5"
         />
@@ -55,7 +60,6 @@ export function ConstrutorLogo({ compact = false, darkText = false }: Construtor
         <line x1="10" y1="83" x2="90" y2="83" stroke="#0F172A" strokeWidth="5" strokeLinecap="round" />
 
         {/* Pá de Pedreiro Centralizada */}
-        {/* Lâmina metálica */}
         <path
           d="M50 28L37 54L45 58H55L63 54L50 28Z"
           fill="#E2E8F0"
@@ -64,9 +68,7 @@ export function ConstrutorLogo({ compact = false, darkText = false }: Construtor
           strokeLinejoin="round"
         />
         <line x1="50" y1="30" x2="50" y2="57" stroke="#94A3B8" strokeWidth="2" />
-        {/* Haste metálica */}
         <path d="M47 58H53V65H47V58Z" fill="#94A3B8" stroke="#0F172A" strokeWidth="3" />
-        {/* Cabo de madeira/âmbar */}
         <rect
           x="45.5"
           y="65"
@@ -84,12 +86,16 @@ export function ConstrutorLogo({ compact = false, darkText = false }: Construtor
         <span
           className={`font-black tracking-tight ${
             compact ? 'text-lg' : 'text-xl sm:text-2xl'
-          } ${darkText ? 'text-slate-900' : 'text-white'}`}
+          } ${darkText ? 'text-slate-900' : 'text-white drop-shadow-2xs'}`}
         >
           CONSTRUTOR
         </span>
         {!compact && (
-          <span className="text-[9px] sm:text-[10px] font-bold tracking-[0.16em] text-amber-400 uppercase mt-1">
+          <span
+            className={`text-[9px] sm:text-[10px] font-extrabold tracking-[0.16em] uppercase mt-1 ${
+              onOrange ? 'text-amber-100' : 'text-amber-400'
+            }`}
+          >
             MARKETPLACE DE MATERIAIS
           </span>
         )}

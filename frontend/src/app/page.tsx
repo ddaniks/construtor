@@ -1,6 +1,6 @@
-import { ConstrutorLogo } from '@/components/ConstrutorLogo';
 'use client';
 
+import { ConstrutorLogo } from '@/components/ConstrutorLogo';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 
@@ -57,6 +57,70 @@ const VEHICLE_LABEL = {
 export default function HomePage() {
   const [offers, setOffers] = useState<Offer[]>([]);
   const [search, setSearch] = useState('');
+  const [deliveryLocation, setDeliveryLocation] = useState<{
+    city: string;
+    state: string;
+    neighborhood?: string;
+    cep?: string;
+  }>({ city: 'São Paulo', state: 'SP' });
+  const [isLocationModalOpen, setIsLocationModalOpen] = useState(false);
+  const [cepInput, setCepInput] = useState('');
+  const [cityInput, setCityInput] = useState('');
+  const [stateInput, setStateInput] = useState('SP');
+  const [isLoadingCep, setIsLoadingCep] = useState(false);
+  const [cepError, setCepError] = useState('');
+  const [filterByCityOnly, setFilterByCityOnly] = useState(false);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('construtor_delivery_location');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed?.city && parsed?.state) setDeliveryLocation(parsed);
+      }
+    } catch (_) {}
+  }, []);
+
+  const saveDeliveryLocation = (loc: { city: string; state: string; neighborhood?: string; cep?: string }) => {
+    setDeliveryLocation(loc);
+    try {
+      localStorage.setItem('construtor_delivery_location', JSON.stringify(loc));
+    } catch (_) {}
+    setIsLocationModalOpen(false);
+  };
+
+  const handleLookupCep = async () => {
+    const cleanCep = cepInput.replace(/D/g, '');
+    if (cleanCep.length !== 8) {
+      setCepError('Digite um CEP válido com 8 números.');
+      return;
+    }
+    setCepError('');
+    setIsLoadingCep(true);
+    try {
+      const res = await fetch(`https://viacep.com.br/ws/${cleanCep}/json/`);
+      const data = await res.json();
+      if (data.erro) {
+        setCepError('CEP não encontrado.');
+      } else {
+        saveDeliveryLocation({
+          city: data.localidade,
+          state: data.uf,
+          neighborhood: data.bairro || undefined,
+          cep: data.cep,
+        });
+      }
+    } catch (_) {
+      setCepError('Não foi possível consultar o CEP agora.');
+    } finally {
+      setIsLoadingCep(false);
+    }
+  };
+
+  const [isCartOpen, setIsCartOpen] = useState(false);
+  const [deliveryMode, setDeliveryMode] = useState<'EXPRESS' | 'SCHEDULED' | 'PICKUP'>('EXPRESS');
+  const [cartItems, setCartItems] = useState<Array<{ offer: any; quantity: number }>>([]);
+  const [sortBy, setSortBy] = useState<'relevance' | 'price_asc' | 'price_desc'>('relevance');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
 
   const NAV_CATEGORIES = [
@@ -183,26 +247,162 @@ const filteredOffers = offers.filter((offer) => {
     return matchesSearch && matchesCategory;
   });
 
+
+  const handleAddOffer = (offer: any) => {
+    setCartItems((prev) => {
+      const idx = prev.findIndex((i) => i.offer.id === offer.id);
+      if (idx > -1) {
+        const updated = [...prev];
+        const nextQty = Math.min(updated[idx].quantity + 1, Number(offer.stock) || 999);
+        updated[idx] = { ...updated[idx], quantity: nextQty };
+        return updated;
+      }
+      return [...prev, { offer, quantity: 1 }];
+    });
+    if (typeof addToCart === 'function') {
+      try { addToCart(offer); } catch (_) {}
+    }
+  };
+
+  const handleChangeQty = (offerId: string, delta: number) => {
+    setCartItems((prev) =>
+      prev
+        .map((item) => {
+          if (item.offer.id !== offerId) return item;
+          const maxStock = Number(item.offer.stock) || 999;
+          const newQty = Math.min(item.quantity + delta, maxStock);
+          return { ...item, quantity: newQty };
+        })
+        .filter((item) => item.quantity > 0)
+    );
+  };
+
+  const handleRemoveOffer = (offerId: string) => {
+    setCartItems((prev) => prev.filter((item) => item.offer.id !== offerId));
+  };
+
+  const locationFilteredOffers = filterByCityOnly
+    ? filteredOffers.filter((offer: any) =>
+        (offer.store?.city || '').toLowerCase().includes(deliveryLocation.city.toLowerCase())
+      )
+    : filteredOffers;
+
+  const sortedOffers = [...locationFilteredOffers].sort((a: any, b: any) => {
+    const aSameCity = (a.store?.city || '').toLowerCase() === deliveryLocation.city.toLowerCase() ? 0 : 1;
+    const bSameCity = (b.store?.city || '').toLowerCase() === deliveryLocation.city.toLowerCase() ? 0 : 1;
+    if (aSameCity !== bSameCity) return aSameCity - bSameCity;
+
+    if (sortBy === 'price_asc') return Number(a.price) - Number(b.price);
+    if (sortBy === 'price_desc') return Number(b.price) - Number(a.price);
+    return 0;
+  });
+
+  const totalCartUnits = cartItems.reduce((acc, item) => acc + item.quantity, 0);
+  const itemsSubtotal = cartItems.reduce((acc, item) => acc + Number(item.offer.price) * item.quantity, 0);
+
+  // Agrupa itens por depósito (loja)
+  const groupedByStore = cartItems.reduce((acc: Record<string, { storeName: string; items: typeof cartItems }>, item) => {
+    const storeId = item.offer.store?.id || item.offer.storeId || 'default';
+    const storeName = item.offer.store?.name || 'Depósito Parceiro';
+    if (!acc[storeId]) acc[storeId] = { storeName, items: [] };
+    acc[storeId].items.push(item);
+    return acc;
+  }, {});
+
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="bg-amber-600 text-white px-6 py-4 shadow">
-        <div className="max-w-6xl mx-auto flex justify-between items-center">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight">Construtor</h1>
-            <p className="text-xs text-amber-100">Materiais de construção por proximidade</p>
+    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 pb-16 md:pb-0">
+      {/* 1. CABEÇALHO ESCURO UNIFICADO */}
+      <header className="bg-gradient-to-r from-amber-600 via-orange-600 to-amber-600 text-white shadow-sm">
+        <div className="hidden md:block border-b border-orange-700/50 bg-orange-700/40">
+          <div className="max-w-[1440px] mx-auto px-4 py-1.5 flex items-center justify-end gap-5 text-[11px] font-semibold text-orange-100">
+            <a href="#ofertas" className="hover:text-white transition-colors">Depósitos Parceiros</a>
+            <a href="/lojista" className="hover:text-white transition-colors">Portal do Lojista</a>
+            <a href="/admin" className="hover:text-white transition-colors">Administração</a>
           </div>
-          <Link
-            href="/login"
-            className="bg-white text-amber-700 font-semibold px-4 py-2 rounded text-sm hover:bg-amber-50"
+        </div>
+
+        <div className="max-w-[1440px] mx-auto px-4 py-3.5 flex flex-wrap lg:flex-nowrap items-center gap-4">
+          <a href="/" className="shrink-0">
+            <ConstrutorLogo onOrange />
+          </a>
+
+          <button
+            type="button"
+            onClick={() => {
+              setCepError('');
+              setCityInput(deliveryLocation.city);
+              setStateInput(deliveryLocation.state);
+              setIsLocationModalOpen(true);
+            }}
+            className="flex items-center gap-2 text-left text-xs text-white hover:bg-orange-700/40 rounded-xl px-2.5 py-1.5 lg:border-l lg:border-orange-400/50 lg:pl-4 transition-colors shrink-0"
           >
-            Entrar / Sou Lojista
-          </Link>
+            <span className="text-slate-950 bg-amber-300/95 w-7 h-7 rounded-lg flex items-center justify-center text-sm shadow-2xs shrink-0">📍</span>
+            <div className="leading-tight">
+              <span className="block text-[10px] text-orange-100 font-medium">
+                {deliveryLocation.cep ? `CEP ${deliveryLocation.cep}` : 'Entregar em:'}
+              </span>
+              <span className="font-extrabold text-white">
+                {deliveryLocation.neighborhood ? `${deliveryLocation.neighborhood}, ` : ''}
+                {deliveryLocation.city}, {deliveryLocation.state} ▾
+              </span>
+            </div>
+          </button>
+
+          <div className="order-3 lg:order-none w-full lg:flex-1">
+            <div className="relative flex items-center">
+              <span className="absolute left-3.5 text-slate-400 text-sm">🔍</span>
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Buscar por cimento, areia, tubos, fios, ferramentas..."
+                className="w-full bg-white border-2 border-transparent focus:border-slate-950 rounded-xl pl-10 pr-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 shadow-xs outline-none transition-all"
+              />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch('')}
+                  className="absolute right-3 text-xs font-semibold text-slate-500 hover:text-slate-900"
+                >
+                  Limpar
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="ml-auto lg:ml-0 flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                const el = document.getElementById('painel-carrinho');
+                if (el) el.scrollIntoView({ behavior: 'smooth' });
+                setIsCartOpen(true);
+              }}
+              className="relative inline-flex items-center gap-2 bg-slate-950 hover:bg-slate-900 text-white px-4 py-2.5 rounded-xl text-xs font-bold shadow-xs transition-colors"
+            >
+              <span>🛒</span>
+              <span>Carrinho ({totalCartUnits})</span>
+              {totalCartUnits > 0 && (
+                <span className="absolute -top-2 -right-2 bg-amber-300 text-slate-950 font-black text-[11px] w-5 h-5 rounded-full flex items-center justify-center shadow">
+                  {totalCartUnits}
+                </span>
+              )}
+            </button>
+
+            <a
+              href="/lojista"
+              title="Área do Lojista"
+              className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-slate-950 hover:bg-slate-900 text-white shadow-xs transition-colors"
+            >
+              👤
+            </a>
+          </div>
         </div>
       </header>
 
-      {/* Menu Superior de Categorias */}
+      {/* 2. BARRA SUPERIOR DE CATEGORIAS */}
       <nav aria-label="Categorias de materiais" className="bg-slate-900 text-slate-200 border-b border-slate-800 sticky top-0 z-30 shadow-sm">
-        <div className="max-w-7xl mx-auto px-4 flex items-center gap-1.5 overflow-x-auto py-2 no-scrollbar">
+        <div className="max-w-[1440px] mx-auto px-4 flex items-center gap-2 overflow-x-auto py-2.5 no-scrollbar">
           {NAV_CATEGORIES.map((cat) => {
             const active = selectedCategory === cat.id;
             return (
@@ -210,7 +410,7 @@ const filteredOffers = offers.filter((offer) => {
                 key={cat.id}
                 type="button"
                 onClick={() => setSelectedCategory(cat.id)}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors ${
+                className={`px-4 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all ${
                   active
                     ? 'bg-amber-500 text-slate-950 shadow-sm'
                     : 'text-slate-300 hover:bg-slate-800 hover:text-white'
@@ -223,285 +423,361 @@ const filteredOffers = offers.filter((offer) => {
         </div>
       </nav>
 
-      {/* Banner Principal (Hero) */}
-      <section className="max-w-7xl mx-auto px-4 pt-5 pb-2">
-        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-slate-100 via-white to-amber-50 border border-slate-200 shadow-sm p-6 sm:p-8 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
-          <div className="space-y-3 max-w-2xl z-10">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 text-[11px] font-bold uppercase tracking-wide">
-              Depósitos Locais • Entrega na Obra
-            </span>
-            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black text-slate-900 tracking-tight leading-tight">
+      {/* 3. BANNER HERO */}
+      <section className="max-w-[1440px] mx-auto w-full px-4 pt-6">
+        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-slate-100 via-white to-amber-50/80 border border-slate-200 shadow-xs p-6 sm:p-7 flex flex-col lg:flex-row items-center justify-between gap-6">
+          <div className="space-y-2.5 max-w-2xl">
+            <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight leading-tight">
               TUDO PARA SUA OBRA EM UM SÓ LUGAR
             </h1>
-            <p className="text-sm sm:text-base text-slate-600">
-              Conectamos você aos depósitos de construção mais próximos da sua região com cálculo real de frota e estoque.
+            <p className="text-sm text-slate-600">
+              Conectamos você aos depósitos de construção mais próximos da sua região
             </p>
             <div className="flex flex-wrap items-center gap-2 pt-1">
-              <span className="inline-flex items-center gap-1.5 bg-white border border-slate-200 text-slate-700 text-xs font-semibold px-3 py-1.5 rounded-lg shadow-2xs">
+              <span className="inline-flex items-center gap-1.5 bg-white border border-slate-200 text-slate-700 text-xs font-semibold px-3 py-1 rounded-lg">
                 <span className="text-emerald-600 font-bold">✓</span> Entrega Rápida (Hoje)
               </span>
-              <span className="inline-flex items-center gap-1.5 bg-white border border-slate-200 text-slate-700 text-xs font-semibold px-3 py-1.5 rounded-lg shadow-2xs">
+              <span className="inline-flex items-center gap-1.5 bg-white border border-slate-200 text-slate-700 text-xs font-semibold px-3 py-1 rounded-lg">
                 <span className="text-emerald-600 font-bold">✓</span> Entrega Agendada (-30% no frete)
               </span>
-              <span className="inline-flex items-center gap-1.5 bg-white border border-slate-200 text-slate-700 text-xs font-semibold px-3 py-1.5 rounded-lg shadow-2xs">
+              <span className="inline-flex items-center gap-1.5 bg-white border border-slate-200 text-slate-700 text-xs font-semibold px-3 py-1 rounded-lg">
                 <span className="text-emerald-600 font-bold">✓</span> Frete Grátis Opcional
               </span>
             </div>
           </div>
 
-          {/* Selo Visual Direito */}
-          <div className="hidden md:flex items-center gap-4 bg-slate-900 text-white p-5 rounded-2xl shadow-lg border border-slate-800 shrink-0">
-            <ConstrutorLogo />
+          <div className="hidden md:flex items-center gap-2.5 bg-white/90 p-3 rounded-2xl border border-slate-200/80 shadow-xs shrink-0">
+            <div className="flex flex-col items-center justify-center w-18 h-18 rounded-xl bg-amber-50 border border-amber-200 text-center p-1">
+              <span className="text-xl">🧱</span>
+              <span className="text-[10px] font-bold text-slate-700 mt-1">Alvenaria</span>
+            </div>
+            <div className="flex flex-col items-center justify-center w-18 h-18 rounded-xl bg-sky-50 border border-sky-200 text-center p-1">
+              <span className="text-xl">🚰</span>
+              <span className="text-[10px] font-bold text-slate-700 mt-1">Hidráulica</span>
+            </div>
+            <div className="flex flex-col items-center justify-center w-18 h-18 rounded-xl bg-slate-100 border border-slate-200 text-center p-1">
+              <span className="text-xl">🚚</span>
+              <span className="text-[10px] font-bold text-slate-700 mt-1">Frota Local</span>
+            </div>
           </div>
         </div>
       </section>
 
-      <main className="max-w-6xl mx-auto p-6 grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Coluna 1 e 2: Busca e Ofertas */}
-        <section className="lg:col-span-2 space-y-4">
-          <div className="bg-white p-4 rounded-lg shadow-sm border border-slate-200">
-            <label className="block text-sm font-medium text-slate-700 mb-1">
-              Buscar material na sua região
-            </label>
-            <input
-              type="text"
-              placeholder="Ex: cimento, torneira, areia..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full border border-slate-300 rounded px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {filteredOffers.map((offer) => (
-              <div
-                key={offer.id}
-                className="bg-white p-4 rounded-lg shadow-sm border border-slate-200 flex flex-col justify-between"
-              >
-                <div>
-                  <div className="mb-3 h-36 w-full rounded bg-slate-100 overflow-hidden flex items-center justify-center border border-slate-100">
-                    {(offer.customImageUrl || offer.product.imageUrl) ? (
-                      <img src={offer.customImageUrl || offer.product.imageUrl || ''} alt={offer.product.name} className="h-full w-full object-cover" />
-                    ) : (
-                      <span className="text-xs font-medium text-slate-400 uppercase tracking-wider">{offer.product.category}</span>
-                    )}
-                  </div>
-                  <div className="flex justify-between items-start gap-2">
-                    <span className="text-xs font-semibold uppercase tracking-wide text-amber-700 bg-amber-50 px-2 py-0.5 rounded">
-                      {offer.product.category}
-                    </span>
-                    <span className="text-xs text-slate-500">
-                      Porte: {VEHICLE_LABEL[offer.product.minVehicle]}
-                    </span>
-                  </div>
-                  <h2 className="font-bold text-base mt-2">{offer.product.name}</h2>
-                  <p className="text-xs text-slate-500 mt-1">
-                    Depósito: <strong className="text-slate-700">{offer.store.name}</strong>
-                  </p>
-                  <p className="text-xs text-slate-400">{offer.store.address}</p>
-                </div>
-
-                <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between">
-                  <div>
-                    <span className="text-lg font-bold text-emerald-700">
-                      R$ {offer.price.toFixed(2)}
-                    </span>
-                    <span className="text-xs text-slate-500 block">por {offer.product.unit}</span>
-                  </div>
-                  <button
-                    onClick={() => addToCart(offer.id)}
-                    className="bg-amber-600 hover:bg-amber-700 text-white text-sm font-medium px-3 py-2 rounded"
-                  >
-                    + Adicionar
-                  </button>
-                </div>
+      {/* 4. ÁREA PRINCIPAL: VITRINE À ESQUERDA + CARRINHO FIXO À DIREITA */}
+      <main id="ofertas" className="max-w-[1440px] mx-auto w-full px-4 py-7 flex-1">
+        <div className="flex flex-col lg:flex-row items-start gap-6">
+          {/* COLUNA ESQUERDA: GRADE DE PRODUTOS */}
+          <div className="flex-1 w-full min-w-0">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+              <div>
+                <h2 className="text-xl font-extrabold text-slate-900 tracking-tight">
+                  Ofertas em Destaque nos Depósitos Próximos
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {sortedOffers.length} {sortedOffers.length === 1 ? 'oferta disponível' : 'ofertas disponíveis'}
+                </p>
               </div>
-            ))}
-          </div>
-        </section>
 
-        {/* Coluna 3: Carrinho Agrupado por Loja + Checkout */}
-        <aside className="bg-white p-5 rounded-lg shadow-sm border border-slate-200 h-fit space-y-4">
-          <div className="flex justify-between items-center border-b pb-2">
-            <h2 className="font-bold text-lg">Carrinho por Depósito</h2>
-            {cart.length > 0 && (
-              <button onClick={() => setCart([])} className="text-xs text-red-600 hover:underline">
-                Limpar
-              </button>
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+            <label className="inline-flex items-center gap-1.5 bg-white border border-slate-300 rounded-lg px-3 py-1.5 font-semibold text-slate-700 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={filterByCityOnly}
+                onChange={(e) => setFilterByCityOnly(e.target.checked)}
+                className="accent-amber-600 rounded"
+              />
+              <span>Apenas depósitos em {deliveryLocation.city}</span>
+            </label>
+                <span className="text-slate-500 font-medium">Ordenar por:</span>
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as any)}
+                  className="bg-white border border-slate-300 rounded-lg px-3 py-1.5 font-semibold text-slate-700 outline-none focus:border-amber-500"
+                >
+                  <option value="relevance">Mais Relevantes</option>
+                  <option value="price_asc">Menor Preço</option>
+                  <option value="price_desc">Maior Preço</option>
+                </select>
+              </div>
+            </div>
+
+            {sortedOffers.length === 0 ? (
+              <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center space-y-2">
+                <p className="text-base font-bold text-slate-800">Nenhum material encontrado para este filtro.</p>
+                <p className="text-xs text-slate-500">Tente selecionar "Todos os Produtos" ou limpar a busca.</p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
+                {sortedOffers.map((offer: any) => {
+                  const imgUrl = offer.customImageUrl || offer.product?.imageUrl;
+                  const vehicleLabel =
+                    offer.product?.vehicleCategory === 'TRUCK'
+                      ? 'Caminhão'
+                      : offer.product?.vehicleCategory === 'UTILITY'
+                      ? 'Utilitário'
+                      : 'Moto / Utilitário';
+
+                  const inCartItem = cartItems.find((i) => i.offer.id === offer.id);
+
+                  return (
+                    <article
+                      key={offer.id}
+                      className="bg-white rounded-2xl border border-slate-200 hover:border-amber-400 hover:shadow-md transition-all flex flex-col overflow-hidden group"
+                    >
+                      <div className="relative h-40 bg-slate-50 border-b border-slate-100 flex items-center justify-center p-4 overflow-hidden">
+                        {imgUrl ? (
+                          <img
+                            src={imgUrl}
+                            alt={offer.product?.name}
+                            className="max-h-full max-w-full object-contain group-hover:scale-105 transition-transform duration-200"
+                          />
+                        ) : (
+                          <div className="flex flex-col items-center justify-center text-slate-400 gap-1">
+                            <span className="text-3xl opacity-60">📦</span>
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                              {offer.product?.category || 'Material'}
+                            </span>
+                          </div>
+                        )}
+                        <span className="absolute top-2.5 left-2.5 bg-white/95 border border-slate-200 text-slate-600 text-[10px] font-bold px-2 py-0.5 rounded-md uppercase">
+                          {offer.product?.category}
+                        </span>
+                      </div>
+
+                      <div className="p-3.5 flex-1 flex flex-col justify-between gap-3">
+                        <div>
+                          <h3 className="text-sm font-bold text-slate-900 line-clamp-2 leading-snug">
+                            {offer.product?.name}
+                          </h3>
+                          <p className="text-lg font-black text-amber-600 mt-1.5">
+                            R$ {Number(offer.price).toFixed(2).replace('.', ',')}
+                          </p>
+                          <p className="text-[11px] font-medium text-emerald-700">
+                            {offer.stock} un. em estoque
+                          </p>
+                        </div>
+
+                        <div className="pt-2 border-t border-slate-100 space-y-2">
+                          <div className="text-[11px] text-slate-500 space-y-0.5">
+                            <p className="font-semibold text-slate-700 truncate">
+                              🏪 {offer.store?.name}
+                            </p>
+                            <p className="truncate text-slate-500">
+                              🚚 {vehicleLabel}
+                            </p>
+                          </div>
+
+                          {inCartItem ? (
+                            <div className="flex items-center justify-between bg-amber-50 border border-amber-300 rounded-xl px-2 py-1">
+                              <button
+                                type="button"
+                                onClick={() => handleChangeQty(offer.id, -1)}
+                                className="w-7 h-7 rounded-lg bg-white border border-amber-300 font-black text-slate-800 hover:bg-amber-100"
+                              >
+                                -
+                              </button>
+                              <span className="text-xs font-extrabold text-slate-900">
+                                {inCartItem.quantity} no carrinho
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleChangeQty(offer.id, 1)}
+                                className="w-7 h-7 rounded-lg bg-amber-500 font-black text-slate-950 hover:bg-amber-400"
+                              >
+                                +
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleAddOffer(offer)}
+                              className="w-full bg-slate-900 hover:bg-amber-500 text-white hover:text-slate-950 font-bold text-xs py-2.5 rounded-xl transition-colors"
+                            >
+                              + Adicionar ao Carrinho
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
             )}
           </div>
 
-          {orderSuccess && (
-            <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 p-3 rounded text-sm">
-              {orderSuccess}
-            </div>
-          )}
-
-          {!simulation || simulation.groups.length === 0 ? (
-            <p className="text-sm text-slate-500">
-              Adicione produtos de uma ou mais lojas para simular o frete automático.
-            </p>
-          ) : (
-            <div className="space-y-4">
-              {simulation.groups.map((group) => (
-                <div key={group.storeId} className="border border-slate-200 rounded p-3 bg-slate-50 space-y-2">
-                  <div className="flex justify-between items-center">
-                    <h3 className="font-bold text-sm text-slate-800">{group.storeName}</h3>
-                    <span className="text-xs text-slate-500">{group.distanceKm} km</span>
-                  </div>
-
-                  <ul className="text-xs space-y-1 text-slate-700">
-                    {group.items.map((item) => (
-                      <li key={item.storeItemId} className="flex justify-between">
-                        <span>
-                          {item.quantity}x {item.productName}
-                        </span>
-                        <span>R$ {item.subtotal.toFixed(2)}</span>
-                      </li>
-                    ))}
-                  </ul>
-
-                  <div className="flex gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => toggleStoreFulfillment(group.storeId, 'STORE_FLEET')}
-                      className={`flex-1 text-xs py-1 rounded border ${
-                        group.fulfillmentType === 'STORE_FLEET'
-                          ? 'bg-amber-600 text-white border-amber-600'
-                          : 'bg-white text-slate-700'
-                      }`}
-                    >
-                      Entrega ({VEHICLE_LABEL[group.vehicleCategory].split(' ')[0]})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => toggleStoreFulfillment(group.storeId, 'PICKUP')}
-                      className={`flex-1 text-xs py-1 rounded border ${
-                        group.fulfillmentType === 'PICKUP'
-                          ? 'bg-amber-600 text-white border-amber-600'
-                          : 'bg-white text-slate-700'
-                      }`}
-                    >
-                      Retirar (Grátis)
-                    </button>
-                  </div>
-
-                  <div className="text-xs border-t pt-2 flex justify-between font-medium">
-                    <span>Frete desta loja:</span>
-                    <span>
-                      {group.freightCost === 0 ? 'Grátis' : `R$ ${group.freightCost.toFixed(2)}`}
-                    </span>
-                  </div>
-                  <div className="text-sm flex justify-between font-bold text-slate-900">
-                    <span>Subtotal {group.storeName}:</span>
-                    <span>R$ {group.storeTotal.toFixed(2)}</span>
-                  </div>
-                </div>
-              ))}
-
-              <div className="border-t pt-3 flex justify-between text-base font-bold">
-                <span>Total Geral:</span>
-                <span className="text-emerald-700">R$ {simulation.grandTotal.toFixed(2)}</span>
+          {/* COLUNA DIREITA: CARRINHO PERSISTENTE POR DEPÓSITO */}
+          <aside
+            id="painel-carrinho"
+            className="w-full lg:w-[360px] xl:w-[390px] shrink-0 lg:sticky lg:top-16 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden"
+          >
+            <div className="px-4 py-3.5 bg-slate-950 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="text-base">🛒</span>
+                <h3 className="font-extrabold text-sm">Carrinho por Depósito</h3>
               </div>
-
-              <form onSubmit={handleCheckout} className="space-y-2 pt-2 border-t">
-                <p className="text-xs font-semibold text-slate-700">
-                  Dados para entrega (pagamento direto ao lojista)
-                </p>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setPersonType('PF')}
-                    className={`flex-1 py-1 text-xs font-semibold rounded border ${personType === 'PF' ? 'bg-amber-600 text-white border-amber-600' : 'bg-white text-slate-700'}`}
-                  >
-                    Pessoa Física (CPF)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPersonType('PJ')}
-                    className={`flex-1 py-1 text-xs font-semibold rounded border ${personType === 'PJ' ? 'bg-amber-600 text-white border-amber-600' : 'bg-white text-slate-700'}`}
-                  >
-                    Empresa (CNPJ)
-                  </button>
-                </div>
-                <input
-                  required
-                  placeholder={personType === 'PF' ? 'Nome completo' : 'Razão Social / Nome da Empresa'}
-                  value={customerName}
-                  onChange={(e) => setCustomerName(e.target.value)}
-                  className="w-full border rounded px-2.5 py-1.5 text-xs"
-                />
-                <input
-                  required
-                  placeholder={personType === 'PF' ? 'CPF (somente números)' : 'CNPJ (somente números)'}
-                  value={customerDocument}
-                  onChange={(e) => setCustomerDocument(e.target.value)}
-                  className="w-full border rounded px-2.5 py-1.5 text-xs"
-                />
-                {personType === 'PJ' && (
-                  <input
-                    placeholder="Inscrição Estadual (ou deixe em branco se Isento)"
-                    value={customerStateRegistration}
-                    onChange={(e) => setCustomerStateRegistration(e.target.value)}
-                    className="w-full border rounded px-2.5 py-1.5 text-xs"
-                  />
-                )}
-                <input
-                  required
-                  placeholder="WhatsApp / Telefone"
-                  value={customerPhone}
-                  onChange={(e) => setCustomerPhone(e.target.value)}
-                  className="w-full border rounded px-2.5 py-1.5 text-xs"
-                />
-                <input
-                  required
-                  type="email"
-                  placeholder="E-mail"
-                  value={customerEmail}
-                  onChange={(e) => setCustomerEmail(e.target.value)}
-                  className="w-full border rounded px-2.5 py-1.5 text-xs"
-                />
-                <input
-                  required
-                  placeholder="Endereço da obra"
-                  value={deliveryAddress}
-                  onChange={(e) => setDeliveryAddress(e.target.value)}
-                  className="w-full border rounded px-2.5 py-1.5 text-xs"
-                />
-                <select
-                  value={paymentMethod}
-                  onChange={(e) => setPaymentMethod(e.target.value as any)}
-                  className="w-full border rounded px-2.5 py-1.5 text-xs bg-white"
-                >
-                  <option value="PIX_DELIVERY">Pix na Entrega</option>
-                  <option value="CARD_DELIVERY">Cartão na Maquininha (Entrega)</option>
-                  <option value="CASH">Dinheiro na Entrega</option>
-                  <option value="STORE_PICKUP">Pagar na Retirada</option>
-                </select>
-                <label className="flex items-start gap-2 text-[11px] text-slate-600 pt-1">
-                  <input
-                    required
-                    type="checkbox"
-                    checked={acceptedTerms}
-                    onChange={(e) => setAcceptedTerms(e.target.checked)}
-                    className="mt-0.5"
-                  />
-                  <span>Li e aceito os Termos de Uso e Política de Privacidade (LGPD) para intermediação do pedido.</span>
-                </label>
+              {cartItems.length > 0 && (
                 <button
-                  type="submit"
-                  className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2 rounded text-sm"
+                  type="button"
+                  onClick={() => setCartItems([])}
+                  className="text-[11px] text-slate-400 hover:text-red-400 font-semibold"
                 >
-                  Enviar Pedido aos Depósitos
+                  Limpar tudo
                 </button>
-              </form>
+              )}
             </div>
-          )}
-        </aside>
+
+            <div className="p-4 space-y-4 max-h-[calc(100vh-220px)] overflow-y-auto">
+              {cartItems.length === 0 ? (
+                <div className="py-10 text-center space-y-1.5">
+                  <p className="text-sm font-bold text-slate-700">Seu carrinho está vazio</p>
+                  <p className="text-xs text-slate-500 leading-relaxed">
+                    Clique em <strong>+ Adicionar ao Carrinho</strong> nos produtos ao lado para montar seu pedido e editar quantidades aqui.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  {Object.entries(groupedByStore).map(([storeId, group]) => (
+                    <div key={storeId} className="border border-slate-200 rounded-xl overflow-hidden">
+                      <div className="bg-slate-50 px-3 py-2 border-b border-slate-200 flex items-center justify-between">
+                        <span className="text-xs font-extrabold text-slate-800 truncate">
+                          🏪 {group.storeName}
+                        </span>
+                        <span className="text-[10px] font-semibold text-slate-500">
+                          {group.items.length} {group.items.length === 1 ? 'item' : 'itens'}
+                        </span>
+                      </div>
+
+                      <div className="divide-y divide-slate-100">
+                        {group.items.map((item) => (
+                          <div key={item.offer.id} className="p-3 flex items-start justify-between gap-2.5">
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs font-bold text-slate-900 leading-snug">
+                                {item.offer.product?.name}
+                              </p>
+                              <p className="text-[11px] text-slate-500 mt-0.5">
+                                Unit.: R$ {Number(item.offer.price).toFixed(2).replace('.', ',')}
+                              </p>
+                              <p className="text-xs font-black text-amber-600 mt-1">
+                                Subtotal: R$ {(Number(item.offer.price) * item.quantity).toFixed(2).replace('.', ',')}
+                              </p>
+                            </div>
+
+                            <div className="flex flex-col items-end gap-1.5 shrink-0">
+                              <div className="inline-flex items-center border border-slate-300 rounded-lg overflow-hidden bg-slate-50">
+                                <button
+                                  type="button"
+                                  onClick={() => handleChangeQty(item.offer.id, -1)}
+                                  aria-label="Diminuir quantidade"
+                                  className="px-2 py-1 text-xs font-black text-slate-700 hover:bg-slate-200"
+                                >
+                                  -
+                                </button>
+                                <span className="px-2.5 py-1 text-xs font-extrabold text-slate-900 bg-white">
+                                  {item.quantity}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleChangeQty(item.offer.id, 1)}
+                                  aria-label="Aumentar quantidade"
+                                  className="px-2 py-1 text-xs font-black text-slate-700 hover:bg-slate-200"
+                                >
+                                  +
+                                </button>
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveOffer(item.offer.id)}
+                                className="text-[11px] font-semibold text-red-500 hover:text-red-700"
+                              >
+                                Excluir
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+
+                  {/* Modo de Entrega */}
+                  <div className="space-y-2 pt-1">
+                    <p className="text-xs font-bold text-slate-800">Modalidade de Entrega</p>
+                    <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => setDeliveryMode('EXPRESS')}
+                        className={`py-2 px-2 rounded-xl border font-bold text-center transition-colors ${
+                          deliveryMode === 'EXPRESS'
+                            ? 'bg-slate-900 text-white border-slate-900'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        Rápida
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeliveryMode('SCHEDULED')}
+                        className={`py-2 px-2 rounded-xl border font-bold text-center transition-colors ${
+                          deliveryMode === 'SCHEDULED'
+                            ? 'bg-slate-900 text-white border-slate-900'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        Agendada
+                        <span className="block text-[9px] text-emerald-500 font-extrabold">-30% frete</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeliveryMode('PICKUP')}
+                        className={`py-2 px-2 rounded-xl border font-bold text-center transition-colors ${
+                          deliveryMode === 'PICKUP'
+                            ? 'bg-slate-900 text-white border-slate-900'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        Retirar
+                        <span className="block text-[9px] text-emerald-500 font-extrabold">Grátis</span>
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+
+            {cartItems.length > 0 && (
+              <div className="p-4 bg-slate-50 border-t border-slate-200 space-y-3">
+                <div className="flex items-center justify-between text-xs text-slate-600">
+                  <span>Subtotal dos materiais ({totalCartUnits} un.)</span>
+                  <span className="font-bold text-slate-900">
+                    R$ {itemsSubtotal.toFixed(2).replace('.', ',')}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-sm font-black text-slate-900 pt-1 border-t border-slate-200">
+                  <span>Total Estimado</span>
+                  <span className="text-lg text-amber-600">
+                    R$ {itemsSubtotal.toFixed(2).replace('.', ',')}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (typeof handleCheckout === 'function') {
+                      handleCheckout();
+                    }
+                  }}
+                  className="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs py-3 rounded-xl shadow-sm transition-colors"
+                >
+                  Finalizar Pedido ({Object.keys(groupedByStore).length} {Object.keys(groupedByStore).length === 1 ? 'loja' : 'lojas'})
+                </button>
+              </div>
+            )}
+          </aside>
+        </div>
       </main>
-      {/* Rodapé Institucional */}
-      <footer className="bg-slate-950 text-slate-300 border-t border-slate-800 mt-16">
-        <div className="max-w-7xl mx-auto px-4 py-12 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 text-sm">
+
+      {/* 5. RODAPÉ INSTITUCIONAL */}
+      <footer className="bg-slate-950 text-slate-300 border-t border-slate-800 mt-12">
+        <div className="max-w-[1440px] mx-auto px-4 py-12 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 text-sm">
           <div className="space-y-3">
             <ConstrutorLogo />
             <p className="text-xs text-slate-400 leading-relaxed">
@@ -536,19 +812,13 @@ const filteredOffers = offers.filter((offer) => {
             <h4 className="text-xs font-bold uppercase tracking-wider text-white">Institucional & Acesso</h4>
             <ul className="space-y-1.5 text-xs text-slate-400">
               <li>
-                <a href="#sobre" onClick={(e) => { e.preventDefault(); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="hover:text-amber-400">
-                  Sobre Nós (About Us)
-                </a>
+                <a href="#ofertas" className="hover:text-amber-400">Sobre Nós (About Us)</a>
               </li>
               <li>
-                <a href="/lojista" className="hover:text-amber-400">
-                  Portal do Lojista — Venda seu Estoque
-                </a>
+                <a href="/lojista" className="hover:text-amber-400">Portal do Lojista — Venda seu Estoque</a>
               </li>
               <li>
-                <a href="/admin" className="hover:text-amber-400">
-                  Curadoria e Administração
-                </a>
+                <a href="/admin" className="hover:text-amber-400">Curadoria e Administração</a>
               </li>
               <li>
                 <span className="text-slate-500">Política de Privacidade & Termos de Uso</span>
@@ -572,7 +842,8 @@ const filteredOffers = offers.filter((offer) => {
           © 2026 Construtor Marketplace de Materiais de Construção. Todos os direitos reservados.
         </div>
       </footer>
-      {/* Barra de Navegação Inferior (Mobile) */}
+
+      {/* 6. BARRA INFERIOR MOBILE */}
       <nav
         aria-label="Navegação mobile"
         className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 shadow-lg grid grid-cols-4 py-2 text-[11px] font-semibold text-slate-600"
@@ -590,27 +861,139 @@ const filteredOffers = offers.filter((offer) => {
         </button>
         <button
           type="button"
-          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          onClick={() => {
+            const el = document.getElementById('painel-carrinho');
+            if (el) el.scrollIntoView({ behavior: 'smooth' });
+          }}
           className="flex flex-col items-center justify-center gap-0.5 hover:text-slate-900"
         >
-          <span className="text-base">⊞</span>
-          <span>Categorias</span>
+          <span className="text-base">🛒</span>
+          <span>Carrinho ({totalCartUnits})</span>
         </button>
-        <a
-          href="/lojista"
-          className="flex flex-col items-center justify-center gap-0.5 hover:text-slate-900"
-        >
+        <a href="/lojista" className="flex flex-col items-center justify-center gap-0.5 hover:text-slate-900">
           <span className="text-base">🏪</span>
           <span>Lojista</span>
         </a>
-        <a
-          href="/admin"
-          className="flex flex-col items-center justify-center gap-0.5 hover:text-slate-900"
-        >
+        <a href="/admin" className="flex flex-col items-center justify-center gap-0.5 hover:text-slate-900">
           <span className="text-base">⚙️</span>
           <span>Admin</span>
         </a>
       </nav>
+      {/* MODAL DE SELEÇÃO DE LOCALIZAÇÃO / CEP DA OBRA */}
+      {isLocationModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-2xs p-4">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden">
+            <div className="px-5 py-4 bg-slate-950 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span>📍</span>
+                <h3 className="font-extrabold text-sm">Onde será a entrega da obra?</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsLocationModalOpen(false)}
+                className="text-slate-400 hover:text-white font-bold px-2"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="p-5 space-y-5">
+              {/* Opção 1: Buscar pelo CEP */}
+              <div className="space-y-2">
+                <label className="block text-xs font-bold text-slate-800">
+                  Buscar pelo CEP da obra (automático)
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    maxLength={9}
+                    value={cepInput}
+                    onChange={(e) => setCepInput(e.target.value)}
+                    placeholder="Ex: 06010-067"
+                    className="flex-1 border border-slate-300 focus:border-amber-500 rounded-xl px-3.5 py-2 text-sm outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleLookupCep}
+                    disabled={isLoadingCep}
+                    className="bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-extrabold text-xs px-4 py-2 rounded-xl transition-colors"
+                  >
+                    {isLoadingCep ? 'Buscando...' : 'Aplicar CEP'}
+                  </button>
+                </div>
+                {cepError && <p className="text-xs text-red-600 font-semibold">{cepError}</p>}
+              </div>
+
+              {/* Atalhos rápidos da Grande SP */}
+              <div className="space-y-2">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Cidades frequentes
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { city: 'São Paulo', state: 'SP' },
+                    { city: 'Osasco', state: 'SP' },
+                    { city: 'Guarulhos', state: 'SP' },
+                    { city: 'Barueri', state: 'SP' },
+                    { city: 'Santo André', state: 'SP' },
+                    { city: 'São Bernardo do Campo', state: 'SP' },
+                  ].map((preset) => (
+                    <button
+                      key={preset.city}
+                      type="button"
+                      onClick={() => saveDeliveryLocation(preset)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${
+                        deliveryLocation.city === preset.city
+                          ? 'bg-amber-500 text-slate-950 border-amber-500'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-amber-400'
+                      }`}
+                    >
+                      {preset.city}, {preset.state}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Opção 2: Digitar outra cidade manualmente */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!cityInput.trim()) return;
+                  saveDeliveryLocation({ city: cityInput.trim(), state: stateInput.trim().toUpperCase() || 'SP' });
+                }}
+                className="pt-3 border-t border-slate-100 space-y-2"
+              >
+                <label className="block text-xs font-bold text-slate-800">
+                  Ou informe outra cidade
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={cityInput}
+                    onChange={(e) => setCityInput(e.target.value)}
+                    placeholder="Nome da cidade (ex: Campinas)"
+                    className="flex-1 border border-slate-300 focus:border-amber-500 rounded-xl px-3.5 py-2 text-sm outline-none"
+                  />
+                  <input
+                    type="text"
+                    maxLength={2}
+                    value={stateInput}
+                    onChange={(e) => setStateInput(e.target.value)}
+                    placeholder="UF"
+                    className="w-16 border border-slate-300 focus:border-amber-500 rounded-xl px-2.5 py-2 text-sm text-center uppercase outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs px-4 py-2 rounded-xl"
+                  >
+                    Salvar
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

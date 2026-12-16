@@ -1,6 +1,6 @@
-import { ConstrutorLogo } from '@/components/ConstrutorLogo';
 'use client';
 
+import { ConstrutorLogo } from '@/components/ConstrutorLogo';
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
