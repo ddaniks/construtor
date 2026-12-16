@@ -1,4 +1,4 @@
-import { adminDiagnosticsRoutes, adminSuperManagementRoutes } from './adminDiagnosticsRoutes';
+import { adminDiagnosticsRoutes, adminSuperManagementRoutes, adminCatalogAndOrdersRoutes } from './adminDiagnosticsRoutes';
 import { checkoutAndAuthRoutes } from './checkoutAndAuthRoutes';
 import { quotesProjectsRoutes } from './quotesProjectsRoutes';
 import Fastify, { FastifyRequest, FastifyReply } from 'fastify';
@@ -20,6 +20,7 @@ app.register(quotesProjectsRoutes);
 app.register(checkoutAndAuthRoutes);
 app.register(adminDiagnosticsRoutes);
 app.register(adminSuperManagementRoutes);
+app.register(adminCatalogAndOrdersRoutes);
 const prisma = new PrismaClient();
 
 const uploadsDir = path.join(process.cwd(), 'uploads', 'invoices');

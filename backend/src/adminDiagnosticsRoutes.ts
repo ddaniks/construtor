@@ -721,3 +721,58 @@ export async function adminSuperManagementRoutes(app: FastifyInstance) {
     }
   });
 }
+
+export async function adminCatalogAndOrdersRoutes(app: FastifyInstance) {
+  app.get('/api/admin/products', async (_request, reply) => {
+    const products = await prisma.product.findMany({
+      include: { storeItems: { include: { store: { select: { id: true, name: true } } } } },
+      orderBy: { name: 'asc' },
+    });
+    return reply.send(products.map((p) => ({ ...p, items: p.storeItems })));
+  });
+
+  app.patch('/api/admin/products/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const b = (request.body as any) || {};
+    const updated = await prisma.product.update({
+      where: { id },
+      data: {
+        ...(b.name ? { name: String(b.name).trim() } : {}),
+        ...(b.category ? { category: String(b.category).trim() } : {}),
+        ...(b.unit ? { unit: String(b.unit).trim() } : {}),
+        ...(b.weightKg !== undefined ? { weightKg: Number(b.weightKg) || 1 } : {}),
+        ...(b.minVehicle ? { minVehicle: b.minVehicle } : {}),
+      },
+    });
+    return reply.send({ ok: true, product: updated });
+  });
+
+  app.patch('/api/admin/store-items/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const b = (request.body as any) || {};
+    const updated = await prisma.storeItem.update({
+      where: { id },
+      data: { ...(b.active !== undefined ? { active: Boolean(b.active) } : {}) },
+    });
+    return reply.send({ ok: true, item: updated });
+  });
+
+  app.get('/api/admin/orders', async (_request, reply) => {
+    const orders = await prisma.order.findMany({
+      include: {
+        customer: { select: { id: true, name: true, email: true, phone: true } },
+        subOrders: { include: { store: { select: { id: true, name: true } }, items: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    return reply.send(orders);
+  });
+
+  app.get('/api/admin/projects', async (_request, reply) => {
+    const projects = await prisma.project.findMany({
+      include: { stages: { orderBy: { order: 'asc' } }, quotes: true },
+      orderBy: { createdAt: 'desc' },
+    });
+    return reply.send(projects);
+  });
+}

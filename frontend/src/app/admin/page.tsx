@@ -23,6 +23,13 @@ const money = (v: number) =>
 export default function AdminSuperDashboardPage() {
   const [tab, setTab] = useState<'QA' | 'FINANCEIRO' | 'SUPER_ADMIN' | 'CURADORIA'>('FINANCEIRO');
   const [subAdminTab, setSubAdminTab] = useState<'USERS' | 'STORES'>('USERS');
+  const [productSubTab, setProductSubTab] = useState<'CATALOG' | 'OFFERS'>('CATALOG');
+  const [ordersViewMode, setOrdersViewMode] = useState<'ORDERS' | 'SUBORDERS'>('ORDERS');
+  const [parentOrders, setParentOrders] = useState<any[]>([]);
+  const [projectsList, setProjectsList] = useState<any[]>([]);
+  const [productsList, setProductsList] = useState<any[]>([]);
+  const [productSearch, setProductSearch] = useState<string>('');
+  const [editingProduct, setEditingProduct] = useState<any>(null);
   const [adminUser, setAdminUser] = useState<any>(null);
 
   // Resumo & QA
@@ -96,16 +103,22 @@ export default function AdminSuperDashboardPage() {
 
   const loadAll = async () => {
     try {
-      const [sumRes, logsRes, usersRes, storesRes] = await Promise.all([
+      const [sumRes, logsRes, usersRes, storesRes, prodRes, ordRes, projRes] = await Promise.all([
         fetch(`${API_URL}/api/admin/summary`),
         fetch(`${API_URL}/api/admin/logs`),
         fetch(`${API_URL}/api/admin/users`),
         fetch(`${API_URL}/api/admin/stores-detail`),
+        fetch(`${API_URL}/api/admin/products`),
+        fetch(`${API_URL}/api/admin/orders`),
+        fetch(`${API_URL}/api/admin/projects`),
       ]);
       if (sumRes.ok) setSummary(await sumRes.json());
       if (logsRes.ok) setLogs(await logsRes.json());
       if (usersRes.ok) setUsersList(await usersRes.json());
       if (storesRes.ok) setStoresList(await storesRes.json());
+      if (prodRes.ok) setProductsList(await prodRes.json());
+      if (ordRes.ok) setParentOrders(await ordRes.json());
+      if (projRes.ok) setProjectsList(await projRes.json());
 
       await loadFinancials();
     } catch (_) {}
