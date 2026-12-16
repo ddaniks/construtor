@@ -3,12 +3,11 @@
 import React, { useEffect, useState } from 'react';
 import { ConstrutorLogo } from '@/components/ConstrutorLogo';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3333';
 
 export default function CheckoutPage() {
   const [activeTab, setActiveTab] = useState<'CHECKOUT' | 'PEDIDOS' | 'CONTA'>('CHECKOUT');
 
-  // Dados do carrinho e entrega
   const [cartItems, setCartItems] = useState<any[]>([]);
   const [deliveryLocation, setDeliveryLocation] = useState<any>({
     cep: '02611-002',
@@ -19,24 +18,23 @@ export default function CheckoutPage() {
     longitude: -46.6661,
   });
 
-  // Simulação multi-loja
   const [simulation, setSimulation] = useState<any>(null);
   const [simLoading, setSimLoading] = useState(false);
 
-  // Dados do comprador e pagamento
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [deliveryAddress, setDeliveryAddress] = useState('');
   const [projectCode, setProjectCode] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'PIX_ONLINE' | 'CARD_DELIVERY' | 'STORE_PICKUP'>('PIX_ONLINE');
+  const [cardType, setCardType] = useState<'DEBIT' | 'CREDIT'>('CREDIT');
+  const [installments, setInstallments] = useState<number>(1);
 
-  // Pedido criado / Tela Pix Manual
   const [createdOrder, setCreatedOrder] = useState<any>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [checkoutError, setCheckoutError] = useState('');
   const [copiedKeyId, setCopiedKeyId] = useState('');
   const [pixProofInput, setPixProofInput] = useState<Record<string, string>>({});
 
-  // Meus pedidos & Conta JWT
   const [ordersList, setOrdersList] = useState<any[]>([]);
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [authMode, setAuthMode] = useState<'LOGIN' | 'REGISTER'>('LOGIN');
@@ -77,7 +75,6 @@ export default function CheckoutPage() {
     } catch (_) {}
   }, []);
 
-  // Simula frete real no backend sempre que o carrinho ou localização mudar
   useEffect(() => {
     if (cartItems.length === 0) return;
     setSimLoading(true);
@@ -114,10 +111,29 @@ export default function CheckoutPage() {
     }
   }, [activeTab, currentUser]);
 
+  // Calcula limite de parcelas respeitando a regra mais restritiva entre as lojas do carrinho
+  const grandTotal = Number(simulation?.grandTotal || 0);
+  const storeRules = simulation?.groups?.map((g: any) => g.paymentRules).filter(Boolean) || [];
+  const allowDebit = storeRules.length === 0 ? true : storeRules.every((r: any) => r.acceptsDebitDelivery !== false);
+  const allowCredit = storeRules.length === 0 ? true : storeRules.every((r: any) => r.acceptsCreditDelivery !== false);
+  const maxAllowedInstallments =
+    storeRules.length === 0
+      ? 6
+      : Math.min(...storeRules.map((r: any) => Number(r.maxInstallments) || 6));
+  const minParcelValue =
+    storeRules.length === 0
+      ? 50
+      : Math.max(...storeRules.map((r: any) => Number(r.minInstallmentValue) || 0));
+
+  const validInstallmentOptions = Array.from({ length: maxAllowedInstallments }, (_, i) => i + 1).filter(
+    (n) => n === 1 || grandTotal / n >= minParcelValue
+  );
+
   const handleConfirmOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (cartItems.length === 0) return;
     setSubmitting(true);
+    setCheckoutError('');
     try {
       const res = await fetch(`${API_URL}/api/checkout/confirm`, {
         method: 'POST',
@@ -131,6 +147,8 @@ export default function CheckoutPage() {
           latitude: deliveryLocation.latitude || -23.5015,
           longitude: deliveryLocation.longitude || -46.6258,
           paymentMethod,
+          cardType: paymentMethod === 'CARD_DELIVERY' ? cardType : null,
+          installments: paymentMethod === 'CARD_DELIVERY' && cardType === 'CREDIT' ? installments : 1,
           projectCode: projectCode.trim() || null,
           items: cartItems.map((it) => ({
             storeItemId: it.offer?.id || it.storeItemId,
@@ -143,9 +161,12 @@ export default function CheckoutPage() {
       if (res.ok) {
         setCreatedOrder(data);
         localStorage.removeItem('construtor_checkout_payload');
+      } else {
+        setCheckoutError(data.error || 'Erro ao registrar pedido no servidor.');
       }
-    } catch (_) {}
-    finally {
+    } catch (_) {
+      setCheckoutError('Não foi possível conectar ao servidor backend (porta 3333).');
+    } finally {
       setSubmitting(false);
     }
   };
@@ -217,7 +238,6 @@ export default function CheckoutPage() {
       </header>
 
       <main className="max-w-5xl mx-auto w-full px-4 py-8 flex-1 space-y-6">
-        {/* Navegação Superior */}
         <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200">
           <div className="flex gap-2">
             <button
@@ -227,7 +247,7 @@ export default function CheckoutPage() {
                 activeTab === 'CHECKOUT' ? 'bg-amber-500 text-slate-950' : 'bg-slate-100 text-slate-600'
               }`}
             >
-              🛒 Checkout & Pix
+              🛒 Checkout & Pagamento
             </button>
             <button
               type="button"
@@ -256,9 +276,6 @@ export default function CheckoutPage() {
           )}
         </div>
 
-        {/* ========================================================= */}
-        {/* ABA 1: CHECKOUT & PAGAMENTO PIX MANUAL POR DEPÓSITO       */}
-        {/* ========================================================= */}
         {activeTab === 'CHECKOUT' && (
           <>
             {createdOrder ? (
@@ -269,14 +286,12 @@ export default function CheckoutPage() {
                   </span>
                   <h1 className="text-2xl font-black">Pedido Registrado com Sucesso!</h1>
                   <p className="text-xs text-emerald-200">
-                    {createdOrder.paymentMethod === 'PIX_ONLINE' ||
-                    createdOrder.subOrders?.some((s: any) => s.paymentMethod === 'PIX_ONLINE')
+                    {createdOrder.subOrders?.some((s: any) => s.paymentMethod === 'PIX_ONLINE')
                       ? 'Realize o Pix diretamente para cada depósito abaixo usando a chave Copia e Cola e clique em "Já fiz o Pix" para o lojista confirmar.'
-                      : 'Seu pedido foi encaminhado aos depósitos parceiros e será pago na entrega/retirada.'}
+                      : 'Seu pedido foi encaminhado ao depósito parceiro com a opção de maquininha/retirada selecionada.'}
                   </p>
                 </div>
 
-                {/* Cards de Pagamento Pix por Depósito (SubOrders) */}
                 <div className="space-y-4">
                   {createdOrder.subOrders?.map((sub: any) => {
                     const subTotalWithFreight = Number(sub.subtotal) + Number(sub.freightCost);
@@ -288,6 +303,11 @@ export default function CheckoutPage() {
                             <p className="text-xs text-slate-500">
                               Entrega via {sub.vehicleCategory} ({sub.vehicleTrips} viagem) • Status:{' '}
                               <strong className="text-amber-700">{sub.status}</strong>
+                              {sub.paymentMethod === 'CARD_DELIVERY' && (
+                                <span className="ml-2 font-bold text-slate-800">
+                                  • Maquininha ({sub.cardType === 'DEBIT' ? 'Débito' : `Crédito ${sub.installments}x`})
+                                </span>
+                              )}
                             </p>
                           </div>
                           <div className="text-right">
@@ -298,7 +318,6 @@ export default function CheckoutPage() {
                           </div>
                         </div>
 
-                        {/* Bloco do Pix Copia e Cola do Lojista */}
                         {sub.paymentMethod === 'PIX_ONLINE' && (
                           <div className="p-4 rounded-xl bg-amber-50 border border-amber-300 space-y-3">
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -367,7 +386,7 @@ export default function CheckoutPage() {
               <div className="bg-white p-10 rounded-2xl border border-slate-200 text-center space-y-3">
                 <p className="text-base font-extrabold text-slate-800">Seu carrinho de checkout está vazio</p>
                 <p className="text-xs text-slate-500">
-                  Adicione materiais na vitrine e clique em &quot;Ir para o Checkout&quot; no carrinho lateral.
+                  Adicione materiais na vitrine e clique em &quot;Confirmar e Finalizar Compra Agora&quot; no carrinho.
                 </p>
                 <a
                   href="/"
@@ -378,7 +397,6 @@ export default function CheckoutPage() {
               </div>
             ) : (
               <form onSubmit={handleConfirmOrder} className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                {/* Coluna Esquerda: Endereço, Obra e Forma de Pagamento */}
                 <div className="lg:col-span-2 space-y-6">
                   <div className="bg-white p-6 rounded-2xl border border-slate-200 space-y-4">
                     <h2 className="text-base font-black text-slate-900">1. Dados de Entrega & Vínculo com Obra</h2>
@@ -433,7 +451,7 @@ export default function CheckoutPage() {
                     </div>
                   </div>
 
-                  <div className="bg-white p-6 rounded-2xl border border-slate-200 space-y-3">
+                  <div className="bg-white p-6 rounded-2xl border border-slate-200 space-y-4">
                     <h2 className="text-base font-black text-slate-900">2. Forma de Pagamento</h2>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                       <button
@@ -447,7 +465,7 @@ export default function CheckoutPage() {
                       >
                         <p className="font-black text-slate-900">💠 Pix Direto (Copia e Cola)</p>
                         <p className="text-[11px] text-slate-500 mt-1">
-                          Copie a chave Pix de cada depósito e confirme o pagamento.
+                          Copie a chave Pix do depósito e confirme o pagamento.
                         </p>
                       </button>
 
@@ -460,9 +478,9 @@ export default function CheckoutPage() {
                             : 'border-slate-200 hover:border-slate-300'
                         }`}
                       >
-                        <p className="font-black text-slate-900">💳 Cartão na Entrega</p>
+                        <p className="font-black text-slate-900">💳 Maquininha na Entrega</p>
                         <p className="text-[11px] text-slate-500 mt-1">
-                          O motorista leva a maquininha até a sua obra.
+                          Débito ou Crédito parcelado na entrega.
                         </p>
                       </button>
 
@@ -481,10 +499,68 @@ export default function CheckoutPage() {
                         </p>
                       </button>
                     </div>
+
+                    {/* Sub-opções da Maquininha na Entrega (Débito / Crédito / Parcelas) */}
+                    {paymentMethod === 'CARD_DELIVERY' && (
+                      <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3 text-xs">
+                        <p className="font-extrabold text-slate-800">
+                          Configuração da Maquininha (Regras do Depósito):
+                        </p>
+                        <div className="flex gap-2">
+                          {allowDebit && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCardType('DEBIT');
+                                setInstallments(1);
+                              }}
+                              className={`flex-1 py-2.5 rounded-xl font-extrabold border ${
+                                cardType === 'DEBIT'
+                                  ? 'bg-slate-950 text-white border-slate-950'
+                                  : 'bg-white text-slate-700 border-slate-300'
+                              }`}
+                            >
+                              Cartão de Débito (À Vista)
+                            </button>
+                          )}
+                          {allowCredit && (
+                            <button
+                              type="button"
+                              onClick={() => setCardType('CREDIT')}
+                              className={`flex-1 py-2.5 rounded-xl font-extrabold border ${
+                                cardType === 'CREDIT'
+                                  ? 'bg-slate-950 text-white border-slate-950'
+                                  : 'bg-white text-slate-700 border-slate-300'
+                              }`}
+                            >
+                              Cartão de Crédito (Até {maxAllowedInstallments}x)
+                            </button>
+                          )}
+                        </div>
+
+                        {cardType === 'CREDIT' && allowCredit && (
+                          <div>
+                            <label className="block font-bold text-slate-700 mb-1">
+                              Escolha o Parcelamento (Parcela mínima R$ {minParcelValue.toFixed(2).replace('.', ',')})
+                            </label>
+                            <select
+                              value={installments}
+                              onChange={(e) => setInstallments(Number(e.target.value))}
+                              className="w-full border border-slate-300 rounded-xl px-3 py-2.5 bg-white font-bold"
+                            >
+                              {validInstallmentOptions.map((n) => (
+                                <option key={n} value={n}>
+                                  {n}x de R$ {(grandTotal / n).toFixed(2).replace('.', ',')} sem juros na maquininha
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
 
-                {/* Coluna Direita: Resumo Calculado pelo Backend */}
                 <div className="bg-white p-6 rounded-2xl border border-slate-200 space-y-4 h-fit">
                   <h2 className="text-base font-black text-slate-900">Resumo por Depósito</h2>
                   {simLoading ? (
@@ -513,9 +589,15 @@ export default function CheckoutPage() {
                       <div className="pt-4 border-t-2 border-slate-200 flex items-center justify-between">
                         <span className="text-xs font-bold text-slate-600">Total Geral</span>
                         <span className="text-2xl font-black text-amber-600">
-                          R$ {Number(simulation?.grandTotal || 0).toFixed(2).replace('.', ',')}
+                          R$ {grandTotal.toFixed(2).replace('.', ',')}
                         </span>
                       </div>
+
+                      {checkoutError && (
+                        <p className="text-xs font-bold text-red-600 bg-red-50 border border-red-200 p-2.5 rounded-xl break-words">
+                          {checkoutError}
+                        </p>
+                      )}
 
                       <button
                         type="submit"
@@ -532,9 +614,6 @@ export default function CheckoutPage() {
           </>
         )}
 
-        {/* ========================================================= */}
-        {/* ABA 2: MEUS PEDIDOS                                       */}
-        {/* ========================================================= */}
         {activeTab === 'PEDIDOS' && (
           <div className="space-y-4">
             <h2 className="text-lg font-black text-slate-900">Histórico de Pedidos</h2>
@@ -563,7 +642,13 @@ export default function CheckoutPage() {
                       <div key={sub.id} className="py-2 flex items-center justify-between">
                         <div>
                           <span className="font-bold text-slate-800">{sub.store?.name}</span>
-                          <span className="text-slate-500 ml-2">({sub.items?.length || 0} itens)</span>
+                          <span className="text-slate-500 ml-2">
+                            ({sub.items?.length || 0} itens •{' '}
+                            {sub.paymentMethod === 'CARD_DELIVERY'
+                              ? `Maquininha ${sub.cardType === 'DEBIT' ? 'Débito' : `Crédito ${sub.installments}x`}`
+                              : sub.paymentMethod}
+                            )
+                          </span>
                         </div>
                         <span className="font-extrabold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-800">
                           {sub.status}
@@ -577,9 +662,6 @@ export default function CheckoutPage() {
           </div>
         )}
 
-        {/* ========================================================= */}
-        {/* ABA 3: LOGIN / CADASTRO JWT                               */}
-        {/* ========================================================= */}
         {activeTab === 'CONTA' && (
           <div className="max-w-md mx-auto bg-white p-6 rounded-2xl border border-slate-200 space-y-4">
             <div className="flex gap-2 bg-slate-100 p-1 rounded-xl text-xs font-bold">

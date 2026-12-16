@@ -149,7 +149,7 @@ export default function HomePage() {
     if (cartItems.length === 0) return;
     setIsGeneratingQuote(true);
     try {
-      const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+      const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3333';
       const res = await fetch(`${apiBase}/api/quotes`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

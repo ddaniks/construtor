@@ -26,6 +26,7 @@ enum FulfillmentType {
 }
 
 enum PaymentMethod {
+  PIX_ONLINE
   PIX_DELIVERY
   CARD_DELIVERY
   CASH
@@ -33,6 +34,7 @@ enum PaymentMethod {
 }
 
 enum SubOrderStatus {
+  AWAITING_PAYMENT
   PENDING
   CONFIRMED
   OUT_FOR_DELIVERY
@@ -71,7 +73,27 @@ model Store {
   utilFreightPerKm  Float?      @default(3.0)
   truckBaseFreight  Float?      @default(60.0)
   truckFreightPerKm Float?      @default(5.0)
-  allowPickup       Boolean     @default(true)
+  allowPickup               Boolean     @default(true)
+  pixKey                    String?
+  pixHolder                 String?
+  pixBank                   String?
+  acceptsCardDelivery       Boolean     @default(true)
+  acceptsDebitDelivery      Boolean     @default(true)
+  acceptsCreditDelivery     Boolean     @default(true)
+  maxInstallments           Int         @default(6)
+  minInstallmentValue       Float       @default(50.0)
+  hasMoto                   Boolean     @default(true)
+  motoMaxWeightKg           Float       @default(35.0)
+  hasUtility                Boolean     @default(true)
+  utilMaxWeightKg           Float       @default(650.0)
+  hasTruck                  Boolean     @default(true)
+  truckMaxWeightKg          Float       @default(8000.0)
+  enableScheduledDelivery   Boolean     @default(false)
+  scheduledDiscountPercent  Float       @default(10.0)
+  enableFreeShipping        Boolean     @default(false)
+  freeShippingMinOrder      Float       @default(300.0)
+  freeShippingMaxDistanceKm Float       @default(10.0)
+  freeShippingMaxWeightKg   Float       @default(500.0)
   approved          Boolean     @default(false)
   createdAt         DateTime    @default(now())
   owner             User        @relation(fields: [ownerId], references: [id])
@@ -118,6 +140,9 @@ model Order {
   latitude        Float
   longitude       Float
   totalAmount     Float
+  projectCode     String?
+  customerName    String?
+  customerPhone   String?
   createdAt       DateTime   @default(now())
   customer        User       @relation(fields: [customerId], references: [id])
   subOrders       SubOrder[]
@@ -134,7 +159,11 @@ model SubOrder {
   paymentMethod   PaymentMethod
   freightCost     Float
   subtotal        Float
-  invoiceUrl      String?
+  invoiceUrl          String?
+  customerPixNotified Boolean         @default(false)
+  pixProofNote        String?
+  cardType            String?
+  installments        Int?            @default(1)
   status          SubOrderStatus  @default(PENDING)
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt
@@ -163,4 +192,72 @@ model Driver {
   createdAt       DateTime        @default(now())
   user            User            @relation(fields: [userId], references: [id])
   subOrders       SubOrder[]
+}
+
+model Project {
+  id          String            @id @default(cuid())
+  code        String            @unique
+  title       String
+  ownerName   String?
+  builderName String?
+  cep         String?
+  city        String?
+  state       String?
+  budgetLimit Float?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  stages      ProjectStage[]
+  documents   ProjectDocument[]
+  quotes      Quote[]
+}
+
+model ProjectStage {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name      String
+  status    String   @default("PENDING")
+  notes     String?
+  photoUrl  String?
+  order     Int      @default(0)
+  updatedAt DateTime @updatedAt
+}
+
+model ProjectDocument {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title     String
+  fileType  String   @default("PLANTA")
+  fileUrl   String
+  createdAt DateTime @default(now())
+}
+
+model Quote {
+  id           String      @id @default(cuid())
+  code         String      @unique
+  title        String
+  authorName   String?
+  notes        String?
+  deliveryMode String      @default("EXPRESS")
+  status       String      @default("PENDING")
+  totalAmount  Float
+  projectId    String?
+  project      Project?    @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  createdAt    DateTime    @default(now())
+  items        QuoteItem[]
+}
+
+model QuoteItem {
+  id          String  @id @default(cuid())
+  quoteId     String
+  quote       Quote   @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  offerId     String
+  productName String
+  category    String
+  storeId     String
+  storeName   String
+  unitPrice   Float
+  quantity    Int
+  imageUrl    String?
 }
