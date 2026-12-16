@@ -6,11 +6,15 @@ import { ConstrutorLogo } from '@/components/ConstrutorLogo';
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3333';
 
 const TEST_SUITES = [
-  { id: 'ALL', label: '▶ Rodar Todos os Testes', desc: 'Executa a bateria completa de Ponta a Ponta' },
-  { id: 'DB_HEALTH', label: '🗄️ Banco & Chaves Pix', desc: 'Verifica lojas únicas, chaves Pix e ofertas ativas' },
-  { id: 'FREIGHT_ENGINE', label: '🚚 Motor de Frete', desc: 'Valida distância, veículo ideal e cálculo de entrega' },
-  { id: 'CHECKOUT_PIX', label: '💠 Fluxo Pix & Estoque', desc: 'Cria pedido, avisa Pix, confirma no lojista e baixa estoque' },
-  { id: 'CHECKOUT_CARD', label: '💳 Maquininha Parcelada', desc: 'Testa Crédito 3x e valida campos gravados no banco' },
+  { id: "ALL", label: "▶ Rodar Todos os 8 Testes", desc: "Bateria completa: Banco, Lojista, Carrinho, Pix, Cartão, PDF, Obras e Telas" },
+  { id: "DB_HEALTH", label: "🗄️ 1. Banco & Chaves Pix", desc: "Verifica lojas únicas, chaves Pix e ofertas ativas" },
+  { id: "MERCHANT_ONBOARDING", label: "🏪 2. Cadastro Lojista & Produto", desc: "Cria lojista, loja aprovada, produto na vitrine e limpa" },
+  { id: "CART_FREIGHT", label: "🛒 3. Carrinho & Motor de Frete", desc: "Agrupa múltiplos depósitos, veículo ideal e frete" },
+  { id: "CHECKOUT_PIX", label: "💠 4. Checkout Pix & Estoque", desc: "Pedido Pix -> Aviso -> Confirmação lojista -> Baixa estoque" },
+  { id: "CHECKOUT_CARD", label: "💳 5. Maquininha Parcelada", desc: "Testa Crédito 3x e confere gravação no PostgreSQL" },
+  { id: "QUOTES_PDF", label: "📄 6. Orçamentos & Dados PDF", desc: "Cria orçamento compartilhável, consulta código e valida PDF" },
+  { id: "PROJECTS_FLOW", label: "🏗️ 7. Sistema de Obras & Etapas", desc: "Cria obra, etapas e vincula orçamento no Diário de Obra" },
+  { id: "PAGES_HEALTH", label: "🖥️ 8. Todas as Telas (Front-End)", desc: "Testa HTTP 200 em /, /checkout, /lojista, /orcamentos, /admin" },
 ];
 
 export default function AdminUnifiedPage() {
