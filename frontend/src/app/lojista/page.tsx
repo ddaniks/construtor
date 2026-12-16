@@ -36,6 +36,9 @@ interface Store {
   utilFreightPerKm: number;
   truckBaseFreight: number;
   truckFreightPerKm: number;
+  motoMaxWeightKg: number;
+  utilMaxWeightKg: number;
+  truckMaxWeightKg: number;
   allowPickup: boolean;
   items: StoreItem[];
 }
@@ -124,6 +127,9 @@ export default function LojistaPage() {
     utilFreightPerKm: 3,
     truckBaseFreight: 60,
     truckFreightPerKm: 5,
+    motoMaxWeightKg: 30,
+    utilMaxWeightKg: 600,
+    truckMaxWeightKg: 5000,
     allowPickup: true,
   });
 
@@ -163,6 +169,9 @@ export default function LojistaPage() {
           utilFreightPerKm: storeData.store.utilFreightPerKm ?? 3,
           truckBaseFreight: storeData.store.truckBaseFreight ?? 60,
           truckFreightPerKm: storeData.store.truckFreightPerKm ?? 5,
+          motoMaxWeightKg: storeData.store.motoMaxWeightKg ?? 30,
+          utilMaxWeightKg: storeData.store.utilMaxWeightKg ?? 600,
+          truckMaxWeightKg: storeData.store.truckMaxWeightKg ?? 5000,
           allowPickup: storeData.store.allowPickup,
         });
       }
@@ -1019,6 +1028,36 @@ export default function LojistaPage() {
                   step="0.1"
                   value={logisticsForm.truckFreightPerKm}
                   onChange={(e) => setLogisticsForm({ ...logisticsForm, truckFreightPerKm: Number(e.target.value) })}
+                  className="mt-1 w-full border rounded px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600">Moto — Peso Máximo (kg)</label>
+                <input
+                  type="number"
+                  step="1"
+                  value={logisticsForm.motoMaxWeightKg}
+                  onChange={(e) => setLogisticsForm({ ...logisticsForm, motoMaxWeightKg: Number(e.target.value) })}
+                  className="mt-1 w-full border rounded px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600">Utilitário — Peso Máximo (kg)</label>
+                <input
+                  type="number"
+                  step="1"
+                  value={logisticsForm.utilMaxWeightKg}
+                  onChange={(e) => setLogisticsForm({ ...logisticsForm, utilMaxWeightKg: Number(e.target.value) })}
+                  className="mt-1 w-full border rounded px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600">Caminhão — Peso Máximo (kg)</label>
+                <input
+                  type="number"
+                  step="1"
+                  value={logisticsForm.truckMaxWeightKg}
+                  onChange={(e) => setLogisticsForm({ ...logisticsForm, truckMaxWeightKg: Number(e.target.value) })}
                   className="mt-1 w-full border rounded px-3 py-2"
                 />
               </div>

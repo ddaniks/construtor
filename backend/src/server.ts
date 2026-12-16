@@ -245,6 +245,11 @@ app.post('/orders', async (request, reply) => {
 
   const simulation = await simulateMultiStoreCart(latitude, longitude, items);
 
+  if (simulation.groups.some((g) => g.exceedsMaxWeight)) {
+    return reply.status(400).send({
+      error: 'O peso total dos itens excede a capacidade máxima de entrega da loja.',
+    });
+  }
   if (simulation.groups.some((g) => !g.withinRadius && g.fulfillmentType !== 'PICKUP')) {
     return reply.status(400).send({
       error: 'Uma ou mais lojas estão fora do raio de entrega para este endereço.',
@@ -421,6 +426,9 @@ app.patch('/my-store/logistics', { preHandler: [authenticate] }, async (request,
     utilFreightPerKm?: number;
     truckBaseFreight?: number;
     truckFreightPerKm?: number;
+    motoMaxWeightKg?: number;
+    utilMaxWeightKg?: number;
+    truckMaxWeightKg?: number;
     allowPickup?: boolean;
   };
 
