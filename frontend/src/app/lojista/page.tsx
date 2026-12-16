@@ -1,6 +1,5 @@
 'use client';
 
-import { ConstrutorLogo } from '@/components/ConstrutorLogo';
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -160,10 +159,7 @@ export default function LojistaPage() {
 
   useEffect(() => {
     if (!toastCard) return;
-    if (toastCard.secondsLeft <= 0) {
-      setToastCard(null);
-      return;
-    }
+    if (toastCard.secondsLeft <= 0) { const t = setTimeout(() => setToastCard(null), 0); return () => clearTimeout(t); }
     const timer = setTimeout(() => {
       setToastCard((prev) => (prev ? { ...prev, secondsLeft: prev.secondsLeft - 1 } : null));
     }, 1000);

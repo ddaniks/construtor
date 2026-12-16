@@ -1,4 +1,4 @@
-import { quotesProjectsRouter } from "./quotesProjectsRoutes";
+import { quotesProjectsRoutes } from './quotesProjectsRoutes';
 import Fastify, { FastifyRequest, FastifyReply } from 'fastify';
 import cors from '@fastify/cors';
 import jwt from '@fastify/jwt';
@@ -14,6 +14,7 @@ import { simulateMultiStoreCart, CartItemInput } from './services/checkoutServic
 import 'dotenv/config';
 
 const app = Fastify({ logger: true });
+app.register(quotesProjectsRoutes);
 const prisma = new PrismaClient();
 
 const uploadsDir = path.join(process.cwd(), 'uploads', 'invoices');
