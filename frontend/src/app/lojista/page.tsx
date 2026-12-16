@@ -12,6 +12,7 @@ interface Product {
   category: string;
   unit: string;
   minVehicle: string;
+  imageUrl?: string | null;
 }
 
 interface StoreItem {
@@ -19,6 +20,7 @@ interface StoreItem {
   productId: string;
   price: number;
   stock: number;
+  customImageUrl?: string | null;
   product: Product;
 }
 
@@ -100,6 +102,9 @@ export default function LojistaPage() {
   const [selectedProductId, setSelectedProductId] = useState('');
   const [newPrice, setNewPrice] = useState('');
   const [newStock, setNewStock] = useState('');
+  const [masterSearchFilter, setMasterSearchFilter] = useState('');
+  const [itemCustomImageUrl, setItemCustomImageUrl] = useState<string | null>(null);
+  const [uploadingItemImage, setUploadingItemImage] = useState(false);
   const [showNewProductForm, setShowNewProductForm] = useState(false);
   const [customName, setCustomName] = useState('');
   const [customCategory, setCustomCategory] = useState('Básicos');
@@ -109,6 +114,7 @@ export default function LojistaPage() {
   const [customPrice, setCustomPrice] = useState('');
   const [customStock, setCustomStock] = useState('');
   const [customImageUrl, setCustomImageUrl] = useState('');
+  const [uploadingProductImage, setUploadingProductImage] = useState(false);
 
   const [logisticsForm, setLogisticsForm] = useState({
     deliveryRadiusKm: 10,
@@ -223,6 +229,30 @@ export default function LojistaPage() {
     }
   };
 
+  const handleProductImageUpload = async (file: File) => {
+    const token = localStorage.getItem('construtor_token');
+    const formData = new FormData();
+    formData.append('file', file);
+    setUploadingProductImage(true);
+    try {
+      const res = await fetch(`${API_URL}/uploads/product-image`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: formData,
+      });
+      const data = await res.json();
+      if (res.ok && data.imageUrl) {
+        setCustomImageUrl(data.imageUrl);
+      } else {
+        alert(data.error || 'Erro ao enviar imagem.');
+      }
+    } catch {
+      alert('Erro de conexão ao enviar imagem.');
+    } finally {
+      setUploadingProductImage(false);
+    }
+  };
+
   const handleCreateCustomProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     const token = localStorage.getItem('construtor_token');
@@ -250,6 +280,28 @@ export default function LojistaPage() {
     }
   };
 
+    const handleMasterItemImageUpload = async (file: File) => {
+    const token = localStorage.getItem('construtor_token');
+    const formData = new FormData();
+    formData.append('file', file);
+    setUploadingItemImage(true);
+    try {
+      const res = await fetch(`${API_URL}/uploads/product-image`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: formData,
+      });
+      const data = await res.json();
+      if (res.ok && data.imageUrl) {
+        setItemCustomImageUrl(data.imageUrl);
+      } else {
+        alert(data.error || 'Erro ao enviar imagem.');
+      }
+    } finally {
+      setUploadingItemImage(false);
+    }
+  };
+
   const handleSaveItem = async (e: React.FormEvent) => {
     e.preventDefault();
     const token = localStorage.getItem('construtor_token');
@@ -260,10 +312,12 @@ export default function LojistaPage() {
         productId: selectedProductId,
         price: Number(newPrice),
         stock: Number(newStock),
+        customImageUrl: itemCustomImageUrl,
       }),
     });
     setNewPrice('');
     setNewStock('');
+    setItemCustomImageUrl(null);
     loadData();
   };
 
@@ -322,6 +376,14 @@ export default function LojistaPage() {
         return terms.some((t) => t.length >= 2 && target.includes(t));
       }).slice(0, 4)
     : [];
+
+  const filteredMasterOptions = masterProducts.filter((p) => {
+    const term = masterSearchFilter.trim().toLowerCase();
+    if (!term) return true;
+    return p.name.toLowerCase().includes(term) || p.category.toLowerCase().includes(term);
+  });
+
+  const selectedMasterProduct = masterProducts.find((p) => p.id === selectedProductId);
 
   if (loading) return <div className="min-h-screen flex items-center justify-center text-sm">Carregando painel...</div>;
 
@@ -589,16 +651,41 @@ export default function LojistaPage() {
         {tab === 'catalog' && (
           <div className="space-y-6">
             <form onSubmit={handleSaveItem} className="bg-white p-5 rounded-lg border space-y-3">
-              <h3 className="font-bold text-sm">Adicionar ou Atualizar Produto do Catálogo Mestre</h3>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-bold text-sm">Adicionar ou Atualizar Produto do Catálogo Mestre</h3>
+                <input
+                  type="text"
+                  value={masterSearchFilter}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setMasterSearchFilter(val);
+                    const firstMatch = masterProducts.find(
+                      (p) =>
+                        p.name.toLowerCase().includes(val.toLowerCase()) ||
+                        p.category.toLowerCase().includes(val.toLowerCase())
+                    );
+                    if (firstMatch) {
+                      setSelectedProductId(firstMatch.id);
+                      setItemCustomImageUrl(null);
+                    }
+                  }}
+                  placeholder="Filtrar catálogo mestre por nome ou categoria..."
+                  className="border border-slate-300 rounded px-3 py-1.5 text-xs w-full md:w-72"
+                />
+              </div>
+
               <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
                 <select
                   value={selectedProductId}
-                  onChange={(e) => setSelectedProductId(e.target.value)}
+                  onChange={(e) => {
+                    setSelectedProductId(e.target.value);
+                    setItemCustomImageUrl(null);
+                  }}
                   className="md:col-span-2 border rounded px-3 py-2 text-sm bg-white"
                 >
-                  {masterProducts.map((p) => (
+                  {filteredMasterOptions.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.name} ({p.unit}) — Porte {p.minVehicle}
+                      {p.name} ({p.unit}) — {p.category}
                     </option>
                   ))}
                 </select>
@@ -620,6 +707,67 @@ export default function LojistaPage() {
                   className="border rounded px-3 py-2 text-sm"
                 />
               </div>
+
+              {/* Bloco discreto de Foto Padrão da Master vs Foto Própria */}
+              {selectedMasterProduct && (
+                <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-md px-3 py-2 text-xs">
+                  <div className="flex items-center gap-3">
+                    {(itemCustomImageUrl || selectedMasterProduct.imageUrl) ? (
+                      <img
+                        src={itemCustomImageUrl || selectedMasterProduct.imageUrl || ''}
+                        alt={selectedMasterProduct.name}
+                        className="w-10 h-10 rounded object-cover border bg-white"
+                      />
+                    ) : (
+                      <div className="w-10 h-10 rounded bg-slate-200 flex items-center justify-center text-[10px] text-slate-500">
+                        Sem foto
+                      </div>
+                    )}
+                    <div>
+                      <p className="font-semibold text-slate-800">
+                        {itemCustomImageUrl
+                          ? 'Usando foto própria da sua loja'
+                          : selectedMasterProduct.imageUrl
+                          ? 'Foto padrão do Catálogo Mestre selecionada'
+                          : 'Este item ainda não tem foto no Catálogo Mestre'}
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        {itemCustomImageUrl
+                          ? 'Esta imagem aparecerá apenas nas ofertas do seu depósito.'
+                          : 'Você pode manter o padrão ou anexar uma foto própria se preferir.'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {itemCustomImageUrl && selectedMasterProduct.imageUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setItemCustomImageUrl(null)}
+                        className="px-2.5 py-1.5 rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-semibold"
+                      >
+                        Voltar para foto da Master
+                      </button>
+                    )}
+                    <label className="cursor-pointer px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-white font-semibold">
+                      {uploadingItemImage
+                        ? 'Enviando...'
+                        : selectedMasterProduct.imageUrl
+                        ? 'Usar foto própria'
+                        : 'Anexar foto'}
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) handleMasterItemImageUpload(file);
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
+              )}
                             <div className="flex flex-wrap items-center justify-between gap-2">
                 <button type="submit" className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2 rounded text-xs">
                   Salvar Preço e Estoque
@@ -704,12 +852,29 @@ export default function LojistaPage() {
                     onChange={(e) => setCustomStock(e.target.value)}
                     className="border rounded px-3 py-2 text-sm bg-white"
                   />
-                  <input
-                    placeholder="URL da foto (opcional)"
-                    value={customImageUrl}
-                    onChange={(e) => setCustomImageUrl(e.target.value)}
-                    className="md:col-span-3 border rounded px-3 py-2 text-sm bg-white"
-                  />
+                  <div className="md:col-span-3 flex items-center gap-2">
+                    <label className="cursor-pointer shrink-0 px-3 py-2 rounded bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold">
+                      {uploadingProductImage ? 'Enviando...' : 'Anexar Foto'}
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) handleProductImageUpload(file);
+                        }}
+                      />
+                    </label>
+                    <input
+                      placeholder="ou cole a URL da foto (opcional)"
+                      value={customImageUrl}
+                      onChange={(e) => setCustomImageUrl(e.target.value)}
+                      className="w-full border rounded px-3 py-2 text-sm bg-white"
+                    />
+                    {customImageUrl && (
+                      <img src={customImageUrl} alt="Prévia" className="w-9 h-9 rounded object-cover border shrink-0" />
+                    )}
+                  </div>
                 </div>
                 {masterSuggestions.length > 0 && (
                   <div className="bg-white border border-amber-400 rounded-md p-3 space-y-2">

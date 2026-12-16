@@ -9,6 +9,7 @@ interface Offer {
   id: string;
   price: number;
   stock: number;
+  customImageUrl?: string | null;
   product: {
     id: string;
     name: string;
@@ -188,8 +189,8 @@ export default function HomePage() {
               >
                 <div>
                   <div className="mb-3 h-36 w-full rounded bg-slate-100 overflow-hidden flex items-center justify-center border border-slate-100">
-                    {offer.product.imageUrl ? (
-                      <img src={offer.product.imageUrl} alt={offer.product.name} className="h-full w-full object-cover" />
+                    {(offer.customImageUrl || offer.product.imageUrl) ? (
+                      <img src={offer.customImageUrl || offer.product.imageUrl || ''} alt={offer.product.name} className="h-full w-full object-cover" />
                     ) : (
                       <span className="text-xs font-medium text-slate-400 uppercase tracking-wider">{offer.product.category}</span>
                     )}
