@@ -6,6 +6,7 @@ export interface CartItemInput {
   storeItemId: string;
   quantity: number;
   fulfillmentType?: 'DELIVERY' | 'PICKUP';
+  deliveryMode?: 'EXPRESS' | 'SCHEDULED';
 }
 
 const VEHICLE_RANK: Record<VehicleCategory, number> = {
@@ -51,6 +52,7 @@ export async function simulateMultiStoreCart(
       groupsMap.set(store.id, {
         store,
         fulfillmentType: input.fulfillmentType || 'DELIVERY',
+        deliveryMode: input.deliveryMode || 'EXPRESS',
         items: [],
         itemsSubtotal: 0,
         totalWeightKg: 0,
@@ -60,6 +62,7 @@ export async function simulateMultiStoreCart(
 
     const group = groupsMap.get(store.id);
     if (input.fulfillmentType) group.fulfillmentType = input.fulfillmentType;
+    if (input.deliveryMode) group.deliveryMode = input.deliveryMode;
 
     const lineSubtotal = Number((dbItem.price * input.quantity).toFixed(2));
     const lineWeight = Number((dbItem.product.weightKg * input.quantity).toFixed(2));
@@ -92,6 +95,10 @@ export async function simulateMultiStoreCart(
     const distanceKm = calculateDistanceKm(customerLat, customerLon, store.latitude, store.longitude);
     const withinRadius = distanceKm <= store.deliveryRadiusKm;
 
+    // Se a loja não ativou entrega agendada, força EXPRESS
+    const effectiveDeliveryMode: 'EXPRESS' | 'SCHEDULED' =
+      store.enableScheduledDelivery && group.deliveryMode === 'SCHEDULED' ? 'SCHEDULED' : 'EXPRESS';
+
     const fleetCandidates = [
       {
         category: 'MOTO' as VehicleCategory,
@@ -116,8 +123,6 @@ export async function simulateMultiStoreCart(
       },
     ];
 
-    // Filtra veículos disponíveis na frota da loja que atendem ao porte mínimo do produto
-    // e calculam até MAX_TRIPS_PER_ORDER (3) viagens
     const viableOptions = fleetCandidates
       .filter((v) => v.available && VEHICLE_RANK[v.category] >= VEHICLE_RANK[minVehicleByItem])
       .map((v) => {
@@ -128,7 +133,6 @@ export async function simulateMultiStoreCart(
           category: v.category,
           trips,
           totalFreight,
-          maxCapacityForOrder: Number((v.maxWeight * MAX_TRIPS_PER_ORDER).toFixed(2)),
         };
       })
       .filter((opt) => opt.trips <= MAX_TRIPS_PER_ORDER)
@@ -137,13 +141,46 @@ export async function simulateMultiStoreCart(
     const bestOption = viableOptions[0] || null;
     const exceedsMaxCapacity = fulfillmentType === 'DELIVERY' && !bestOption;
 
-    // Capacidade máxima teórica da loja considerando até 3 viagens do maior veículo ativo
     const activeMaxWeights = fleetCandidates
       .filter((v) => v.available && VEHICLE_RANK[v.category] >= VEHICLE_RANK[minVehicleByItem])
       .map((v) => v.maxWeight * MAX_TRIPS_PER_ORDER);
     const maxSupportedWeightKg = activeMaxWeights.length > 0 ? Math.max(...activeMaxWeights) : 0;
 
-    const freightCost = fulfillmentType === 'DELIVERY' && bestOption ? bestOption.totalFreight : 0;
+    const baseExpressFreight = fulfillmentType === 'DELIVERY' && bestOption ? bestOption.totalFreight : 0;
+    const scheduledDiscountFactor = Math.max(0, Math.min(100, store.scheduledDiscountPercent)) / 100;
+    const baseScheduledFreight = Number((baseExpressFreight * (1 - scheduledDiscountFactor)).toFixed(2));
+
+    let freightCost =
+      fulfillmentType === 'DELIVERY'
+        ? effectiveDeliveryMode === 'SCHEDULED'
+          ? baseScheduledFreight
+          : baseExpressFreight
+        : 0;
+
+    // Verifica elegibilidade para Frete Grátis opcional (se ativado pela loja)
+    const eligibleForFreeShippingRadiusAndWeight =
+      store.enableFreeShipping &&
+      withinRadius &&
+      distanceKm <= store.freeShippingMaxDistanceKm &&
+      totalWeightKg <= store.freeShippingMaxWeightKg;
+
+    const freeShippingApplied =
+      fulfillmentType === 'DELIVERY' &&
+      !exceedsMaxCapacity &&
+      eligibleForFreeShippingRadiusAndWeight &&
+      itemsSubtotal >= store.freeShippingMinOrder;
+
+    if (freeShippingApplied) {
+      freightCost = 0;
+    }
+
+    const amountMissingForFreeShipping =
+      fulfillmentType === 'DELIVERY' &&
+      eligibleForFreeShippingRadiusAndWeight &&
+      itemsSubtotal < store.freeShippingMinOrder
+        ? Number((store.freeShippingMinOrder - itemsSubtotal).toFixed(2))
+        : 0;
+
     const groupTotal = Number((itemsSubtotal + freightCost).toFixed(2));
     grandTotal = Number((grandTotal + groupTotal).toFixed(2));
 
@@ -154,6 +191,13 @@ export async function simulateMultiStoreCart(
       withinRadius,
       allowPickup: store.allowPickup,
       fulfillmentType,
+      deliveryMode: effectiveDeliveryMode,
+      enableScheduledDelivery: store.enableScheduledDelivery,
+      scheduledDiscountPercent: store.scheduledDiscountPercent,
+      expressFreightCost: baseExpressFreight,
+      scheduledFreightCost: baseScheduledFreight,
+      freeShippingApplied,
+      amountMissingForFreeShipping,
       totalWeightKg,
       exceedsMaxCapacity,
       maxSupportedWeightKg,

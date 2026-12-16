@@ -118,6 +118,12 @@ export default function HomePage() {
     );
   };
 
+  const setStoreDeliveryMode = (storeId: string, mode: 'EXPRESS' | 'SCHEDULED') => {
+    setCart((prev) =>
+      prev.map((item) => (item.storeId === storeId ? { ...item, deliveryMode: mode } : item))
+    );
+  };
+
   const handleCheckout = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!customerName || !customerPhone || !customerEmail || cart.length === 0) return;

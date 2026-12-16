@@ -40,6 +40,12 @@ interface Store {
   utilMaxWeightKg: number;
   truckMaxWeightKg: number;
   allowPickup: boolean;
+  enableFreeShipping: boolean;
+  freeShippingMinOrder: number;
+  freeShippingMaxDistanceKm: number;
+  freeShippingMaxWeightKg: number;
+  enableScheduledDelivery: boolean;
+  scheduledDiscountPercent: number;
   items: StoreItem[];
 }
 
@@ -48,6 +54,7 @@ interface SubOrder {
   vehicleCategory: string;
   vehicleTrips?: number;
   fulfillmentType: string;
+  deliveryMode?: string;
   paymentMethod: string;
   freightCost: number;
   subtotal: number;
@@ -132,6 +139,12 @@ export default function LojistaPage() {
     utilMaxWeightKg: 600,
     truckMaxWeightKg: 5000,
     allowPickup: true,
+    enableFreeShipping: false,
+    freeShippingMinOrder: 400,
+    freeShippingMaxDistanceKm: 5,
+    freeShippingMaxWeightKg: 600,
+    enableScheduledDelivery: false,
+    scheduledDiscountPercent: 30,
   });
 
   const loadData = useCallback(async () => {
@@ -174,6 +187,12 @@ export default function LojistaPage() {
           utilMaxWeightKg: storeData.store.utilMaxWeightKg ?? 600,
           truckMaxWeightKg: storeData.store.truckMaxWeightKg ?? 5000,
           allowPickup: storeData.store.allowPickup,
+          enableFreeShipping: storeData.store.enableFreeShipping ?? false,
+          freeShippingMinOrder: storeData.store.freeShippingMinOrder ?? 400,
+          freeShippingMaxDistanceKm: storeData.store.freeShippingMaxDistanceKm ?? 5,
+          freeShippingMaxWeightKg: storeData.store.freeShippingMaxWeightKg ?? 600,
+          enableScheduledDelivery: storeData.store.enableScheduledDelivery ?? false,
+          scheduledDiscountPercent: storeData.store.scheduledDiscountPercent ?? 30,
         });
       }
     } catch (err) {
@@ -545,7 +564,7 @@ export default function LojistaPage() {
                         <span>
                           {order.fulfillmentType === 'PICKUP'
                             ? 'Retirada na Loja'
-                            : `Entrega (${order.vehicleTrips && order.vehicleTrips > 1 ? `${order.vehicleTrips}x ` : ``}${order.vehicleCategory})`}
+                            : `Entrega ${order.deliveryMode === 'SCHEDULED' ? 'Agendada (48h)' : 'Rápida'} (${order.vehicleTrips && order.vehicleTrips > 1 ? `${order.vehicleTrips}x ` : ``}${order.vehicleCategory})`}
                         </span>
                         <span>Frete: R$ {order.freightCost.toFixed(2)}</span>
                       </div>
@@ -1032,37 +1051,85 @@ export default function LojistaPage() {
                   className="mt-1 w-full border rounded px-3 py-2"
                 />
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600">Moto — Peso Máximo (kg)</label>
-                <input
-                  type="number"
-                  step="1"
-                  value={logisticsForm.motoMaxWeightKg}
-                  onChange={(e) => setLogisticsForm({ ...logisticsForm, motoMaxWeightKg: Number(e.target.value) })}
-                  className="mt-1 w-full border rounded px-3 py-2"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600">Utilitário — Peso Máximo (kg)</label>
-                <input
-                  type="number"
-                  step="1"
-                  value={logisticsForm.utilMaxWeightKg}
-                  onChange={(e) => setLogisticsForm({ ...logisticsForm, utilMaxWeightKg: Number(e.target.value) })}
-                  className="mt-1 w-full border rounded px-3 py-2"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600">Caminhão — Peso Máximo (kg)</label>
-                <input
-                  type="number"
-                  step="1"
-                  value={logisticsForm.truckMaxWeightKg}
-                  onChange={(e) => setLogisticsForm({ ...logisticsForm, truckMaxWeightKg: Number(e.target.value) })}
-                  className="mt-1 w-full border rounded px-3 py-2"
-                />
-              </div>
             </div>
+                        {/* OPCIONAL 1: ENTREGA AGENDADA / PROGRAMADA */}
+            <div className="p-4 rounded-lg border border-indigo-200 bg-indigo-50/40 space-y-3">
+              <label className="flex items-center gap-2 font-bold text-sm text-indigo-950">
+                <input
+                  type="checkbox"
+                  checked={logisticsForm.enableScheduledDelivery}
+                  onChange={(e) => setLogisticsForm({ ...logisticsForm, enableScheduledDelivery: e.target.checked })}
+                />
+                [Opcional] Oferecer Entrega Agendada (até 48h) com desconto no frete
+              </label>
+              <p className="text-xs text-slate-600">
+                Ideal para obras planejadas: o cliente ganha desconto no frete e você agrupa entregas na mesma rota. Se desmarcado, apenas a entrega rápida aparece.
+              </p>
+              {logisticsForm.enableScheduledDelivery && (
+                <div className="max-w-xs text-sm">
+                  <label className="block text-xs font-semibold text-slate-700">Desconto na Entrega Agendada (%)</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="90"
+                    step="1"
+                    value={logisticsForm.scheduledDiscountPercent}
+                    onChange={(e) => setLogisticsForm({ ...logisticsForm, scheduledDiscountPercent: Number(e.target.value) })}
+                    className="mt-1 w-full border rounded px-3 py-2 bg-white"
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* OPCIONAL 2: FRETE GRÁTIS CONDICIONAL */}
+            <div className="p-4 rounded-lg border border-emerald-200 bg-emerald-50/40 space-y-3">
+              <label className="flex items-center gap-2 font-bold text-sm text-emerald-950">
+                <input
+                  type="checkbox"
+                  checked={logisticsForm.enableFreeShipping}
+                  onChange={(e) => setLogisticsForm({ ...logisticsForm, enableFreeShipping: e.target.checked })}
+                />
+                [Opcional] Ativar Frete Grátis acima de um valor mínimo
+              </label>
+              <p className="text-xs text-slate-600">
+                Você controla o valor mínimo, a distância máxima e o peso máximo para nunca ter prejuízo com cargas pesadas ou distantes.
+              </p>
+              {logisticsForm.enableFreeShipping && (
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700">Pedido Mínimo (R$)</label>
+                    <input
+                      type="number"
+                      step="10"
+                      value={logisticsForm.freeShippingMinOrder}
+                      onChange={(e) => setLogisticsForm({ ...logisticsForm, freeShippingMinOrder: Number(e.target.value) })}
+                      className="mt-1 w-full border rounded px-3 py-2 bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700">Distância Máxima (km)</label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      value={logisticsForm.freeShippingMaxDistanceKm}
+                      onChange={(e) => setLogisticsForm({ ...logisticsForm, freeShippingMaxDistanceKm: Number(e.target.value) })}
+                      className="mt-1 w-full border rounded px-3 py-2 bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700">Peso Máximo Coberto (kg)</label>
+                    <input
+                      type="number"
+                      step="10"
+                      value={logisticsForm.freeShippingMaxWeightKg}
+                      onChange={(e) => setLogisticsForm({ ...logisticsForm, freeShippingMaxWeightKg: Number(e.target.value) })}
+                      className="mt-1 w-full border rounded px-3 py-2 bg-white"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
             <button type="submit" className="bg-amber-600 hover:bg-amber-700 text-white font-bold px-5 py-2 rounded text-sm">
               Salvar Configurações de Frete
             </button>

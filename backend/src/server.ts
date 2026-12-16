@@ -294,6 +294,7 @@ app.post('/orders', async (request, reply) => {
           vehicleCategory: group.vehicleCategory,
           vehicleTrips: group.vehicleTrips,
           fulfillmentType: group.fulfillmentType,
+          deliveryMode: group.deliveryMode,
           paymentMethod,
           freightCost: group.freightCost,
           subtotal: group.itemsSubtotal,
@@ -436,6 +437,12 @@ app.patch('/my-store/logistics', { preHandler: [authenticate] }, async (request,
     utilMaxWeightKg?: number;
     truckMaxWeightKg?: number;
     allowPickup?: boolean;
+    enableFreeShipping?: boolean;
+    freeShippingMinOrder?: number;
+    freeShippingMaxDistanceKm?: number;
+    freeShippingMaxWeightKg?: number;
+    enableScheduledDelivery?: boolean;
+    scheduledDiscountPercent?: number;
   };
 
   const store = await prisma.store.findFirst({ where: { ownerId: payload.id } });
