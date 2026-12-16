@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 
 const API_URL = 'http://localhost:3333';
@@ -53,87 +54,109 @@ const STATUS_LABELS: Record<string, string> = {
 };
 
 export default function LojistaPage() {
-  const [stores, setStores] = useState<Store[]>([]);
-  const [selectedStoreId, setSelectedStoreId] = useState('');
+  const router = useRouter();
+  const [store, setStore] = useState<Store | null>(null);
   const [orders, setOrders] = useState<SubOrder[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const loadMyStoreOrders = async () => {
+    const token = localStorage.getItem('construtor_token');
+    if (!token) {
+      router.push('/login');
+      return;
+    }
+
+    try {
+      const res = await fetch(`${API_URL}/my-store/orders`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+
+      if (res.status === 401 || res.status === 403) {
+        localStorage.removeItem('construtor_token');
+        localStorage.removeItem('construtor_user');
+        router.push('/login');
+        return;
+      }
+
+      const data = await res.json();
+      setStore(data.store);
+      setOrders(data.orders || []);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    fetch(`${API_URL}/stores`)
-      .then((res) => res.json())
-      .then((data: Store[]) => {
-        setStores(data);
-        if (data.length > 0) setSelectedStoreId(data[0].id);
-      })
-      .catch(console.error);
+    loadMyStoreOrders();
   }, []);
 
-  const loadOrders = (storeId: string) => {
-    if (!storeId) return;
-    fetch(`${API_URL}/stores/${storeId}/orders`)
-      .then((res) => res.json())
-      .then(setOrders)
-      .catch(console.error);
-  };
-
-  useEffect(() => {
-    loadOrders(selectedStoreId);
-  }, [selectedStoreId]);
-
   const updateStatus = async (subOrderId: string, status: string) => {
+    const token = localStorage.getItem('construtor_token');
     await fetch(`${API_URL}/sub-orders/${subOrderId}/status`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
       body: JSON.stringify({ status }),
     });
-    loadOrders(selectedStoreId);
+    loadMyStoreOrders();
   };
+
+  const handleLogout = () => {
+    localStorage.removeItem('construtor_token');
+    localStorage.removeItem('construtor_user');
+    router.push('/login');
+  };
+
+  if (loading) {
+    return <div className="min-h-screen flex items-center justify-center text-sm">Verificando acesso...</div>;
+  }
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900">
       <header className="bg-slate-900 text-white px-6 py-4 shadow">
-        <div className="max-w-5xl mx-auto flex justify-between items-center">
+        <div className="max-w-5xl mx-auto flex flex-wrap justify-between items-center gap-3">
           <div>
-            <h1 className="text-xl font-bold">Painel do Lojista — Construtor</h1>
-            <p className="text-xs text-slate-400">Fichas de pedidos e controle de entregas</p>
+            <h1 className="text-xl font-bold">{store?.name || 'Painel do Lojista'}</h1>
+            <p className="text-xs text-slate-400">{store?.address}</p>
           </div>
-          <Link
-            href="/"
-            className="bg-amber-600 hover:bg-amber-700 text-white font-semibold px-4 py-2 rounded text-sm"
-          >
-            ← Voltar para Loja
-          </Link>
+          <div className="flex items-center gap-3">
+            <Link
+              href="/"
+              className="bg-slate-700 hover:bg-slate-600 text-white px-3 py-2 rounded text-xs font-medium"
+            >
+              Ver Vitrine
+            </Link>
+            <button
+              onClick={handleLogout}
+              className="bg-red-600 hover:bg-red-700 text-white px-3 py-2 rounded text-xs font-semibold"
+            >
+              Sair
+            </button>
+          </div>
         </div>
       </header>
 
       <main className="max-w-5xl mx-auto p-6 space-y-6">
-        <div className="bg-white p-4 rounded-lg shadow-sm border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="bg-white p-4 rounded-lg shadow-sm border border-slate-200 flex justify-between items-center">
           <div>
-            <label className="block text-xs font-semibold text-slate-500 uppercase">
-              Depósito Selecionado
-            </label>
-            <select
-              value={selectedStoreId}
-              onChange={(e) => setSelectedStoreId(e.target.value)}
-              className="mt-1 border border-slate-300 rounded px-3 py-2 text-sm font-medium bg-white"
-            >
-              {stores.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
+            <h2 className="font-bold text-base">Pedidos do seu Depósito</h2>
+            <p className="text-xs text-slate-500">Apenas pedidos enviados para a sua loja aparecem aqui.</p>
           </div>
           <button
-            onClick={() => loadOrders(selectedStoreId)}
-            className="text-sm bg-slate-200 hover:bg-slate-300 px-4 py-2 rounded font-medium"
+            onClick={loadMyStoreOrders}
+            className="text-xs bg-slate-200 hover:bg-slate-300 px-4 py-2 rounded font-semibold"
           >
-            Atualizar Pedidos
+            Atualizar Lista
           </button>
         </div>
 
         {orders.length === 0 ? (
           <div className="bg-white p-8 rounded-lg border text-center text-slate-500 text-sm">
-            Nenhum pedido recebido para este depósito ainda. Faça um pedido na vitrine para testar!
+            Nenhum pedido recebido para {store?.name} ainda.
           </div>
         ) : (
           <div className="space-y-4">

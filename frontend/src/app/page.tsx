@@ -149,10 +149,10 @@ export default function HomePage() {
             <p className="text-xs text-amber-100">Materiais de construção por proximidade</p>
           </div>
           <Link
-            href="/lojista"
+            href="/login"
             className="bg-white text-amber-700 font-semibold px-4 py-2 rounded text-sm hover:bg-amber-50"
           >
-            Área do Lojista →
+            Entrar / Sou Lojista
           </Link>
         </div>
       </header>
