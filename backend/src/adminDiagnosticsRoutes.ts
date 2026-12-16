@@ -624,7 +624,7 @@ export async function adminSuperManagementRoutes(app: FastifyInstance) {
       const hash = await bcrypt.hash(tempPass, 10);
       await prisma.user.update({ where: { id }, data: { passwordHash: hash } });
 
-      const resetLink = `http://localhost:3000/login?email=${encodeURIComponent(user.email)}&temp=${encodeURIComponent(tempPass)}`;
+      const resetLink = `${process.env.FRONTEND_URL || 'http://localhost:3000'}/login?email=${encodeURIComponent(user.email)}&temp=${encodeURIComponent(tempPass)}`;
       await prisma.auditLog.create({
         data: {
           module: 'ADMIN_SUPPORT',

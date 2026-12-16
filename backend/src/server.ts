@@ -389,7 +389,8 @@ app.post('/sub-orders/:id/invoice', { preHandler: [authenticate] }, async (reque
 
   await pipeline(file.file, fs.createWriteStream(savedFilePath));
 
-  const invoiceUrl = `http://localhost:3333/uploads/invoices/${savedFileName}`;
+  const publicApiUrl = process.env.PUBLIC_API_URL || process.env.API_URL || `http://localhost:${Number(process.env.PORT) || 3333}`;
+  const invoiceUrl = `${publicApiUrl}/uploads/invoices/${savedFileName}`;
 
   const updated = await prisma.subOrder.update({
     where: { id },
