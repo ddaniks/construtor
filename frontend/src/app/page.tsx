@@ -117,6 +117,70 @@ export default function HomePage() {
     }
   };
 
+  const [isConfirmOrderModalOpen, setIsConfirmOrderModalOpen] = useState(false);
+  const [quoteTitle, setQuoteTitle] = useState('');
+  const [quoteAuthor, setQuoteAuthor] = useState('');
+  const [quoteNotes, setQuoteNotes] = useState('');
+  const [quoteProjectCode, setQuoteProjectCode] = useState('');
+  const [generatedQuote, setGeneratedQuote] = useState<any>(null);
+  const [isGeneratingQuote, setIsGeneratingQuote] = useState(false);
+
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const obraParam = params.get('obra');
+      if (obraParam) setQuoteProjectCode(obraParam.toUpperCase());
+
+      if (params.get('orcamento_aprovado') === '1') {
+        const raw = localStorage.getItem('construtor_approved_quote_cart');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed?.items) && parsed.items.length > 0) {
+            setCartItems(parsed.items);
+            if (parsed.deliveryMode) setDeliveryMode(parsed.deliveryMode);
+          }
+          localStorage.removeItem('construtor_approved_quote_cart');
+        }
+      }
+    } catch (_) {}
+  }, []);
+
+  const handleGenerateQuote = async () => {
+    if (cartItems.length === 0) return;
+    setIsGeneratingQuote(true);
+    try {
+      const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+      const res = await fetch(`${apiBase}/api/quotes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: quoteTitle.trim() || `Orçamento ${deliveryLocation.city}`,
+          authorName: quoteAuthor.trim() || null,
+          notes: quoteNotes.trim() || null,
+          deliveryMode,
+          projectCode: quoteProjectCode.trim() || null,
+          items: cartItems.map((item) => ({
+            offerId: item.offer.id,
+            productName: item.offer.product?.name || 'Material',
+            category: item.offer.product?.category || 'Material',
+            storeId: item.offer.store?.id || item.offer.storeId || 'default',
+            storeName: item.offer.store?.name || 'Depósito Parceiro',
+            unitPrice: Number(item.offer.price),
+            quantity: item.quantity,
+            imageUrl: item.offer.customImageUrl || item.offer.product?.imageUrl || null,
+          })),
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setGeneratedQuote(data);
+      }
+    } catch (_) {}
+    finally {
+      setIsGeneratingQuote(false);
+    }
+  };
+
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [deliveryMode, setDeliveryMode] = useState<'EXPRESS' | 'SCHEDULED' | 'PICKUP'>('EXPRESS');
   const [cartItems, setCartItems] = useState<Array<{ offer: any; quantity: number }>>([]);
@@ -315,6 +379,7 @@ const filteredOffers = offers.filter((offer) => {
       <header className="bg-gradient-to-r from-amber-600 via-orange-600 to-amber-600 text-white shadow-sm">
         <div className="hidden md:block border-b border-orange-700/50 bg-orange-700/40">
           <div className="max-w-[1440px] mx-auto px-4 py-1.5 flex items-center justify-end gap-5 text-[11px] font-semibold text-orange-100">
+            <a href="/orcamentos" className="bg-slate-950/30 hover:bg-slate-950/50 text-white px-2.5 py-0.5 rounded-md transition-colors">📋 Orçamentos & Obras</a>
             <a href="#ofertas" className="hover:text-white transition-colors">Depósitos Parceiros</a>
             <a href="/lojista" className="hover:text-white transition-colors">Portal do Lojista</a>
             <a href="/admin" className="hover:text-white transition-colors">Administração</a>
@@ -761,9 +826,8 @@ const filteredOffers = offers.filter((offer) => {
                 <button
                   type="button"
                   onClick={() => {
-                    if (typeof handleCheckout === 'function') {
-                      handleCheckout();
-                    }
+                    setGeneratedQuote(null);
+                    setIsConfirmOrderModalOpen(true);
                   }}
                   className="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs py-3 rounded-xl shadow-sm transition-colors"
                 >
@@ -874,9 +938,9 @@ const filteredOffers = offers.filter((offer) => {
           <span className="text-base">🏪</span>
           <span>Lojista</span>
         </a>
-        <a href="/admin" className="flex flex-col items-center justify-center gap-0.5 hover:text-slate-900">
-          <span className="text-base">⚙️</span>
-          <span>Admin</span>
+        <a href="/orcamentos" className="flex flex-col items-center justify-center gap-0.5 hover:text-slate-900">
+          <span className="text-base">📋</span>
+          <span>Orçamentos</span>
         </a>
       </nav>
       {/* MODAL DE SELEÇÃO DE LOCALIZAÇÃO / CEP DA OBRA */}
@@ -991,6 +1055,138 @@ const filteredOffers = offers.filter((offer) => {
                 </div>
               </form>
             </div>
+          </div>
+        </div>
+      )}
+      {/* MODAL DE CONFIRMAÇÃO DE COMPRA OU GERAÇÃO DE ORÇAMENTO */}
+      {isConfirmOrderModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-2xs p-4">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden">
+            <div className="px-5 py-4 bg-slate-950 text-white flex items-center justify-between">
+              <h3 className="font-extrabold text-sm">
+                {generatedQuote ? '✓ Orçamento Gerado com Sucesso!' : 'Confirmar Pedido ou Gerar Orçamento'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsConfirmOrderModalOpen(false)}
+                className="text-slate-400 hover:text-white font-bold px-2"
+              >
+                ✕
+              </button>
+            </div>
+
+            {generatedQuote ? (
+              <div className="p-6 space-y-4">
+                <div className="p-4 rounded-xl bg-amber-50 border border-amber-300 text-center space-y-1">
+                  <span className="text-[11px] font-bold uppercase text-amber-800">Número do Orçamento</span>
+                  <p className="text-2xl font-black text-slate-950 tracking-wider">{generatedQuote.code}</p>
+                  <p className="text-xs text-slate-600">
+                    Envie este código ou o link abaixo para o responsável pela obra aprovar.
+                  </p>
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(
+                        `${window.location.origin}/orcamentos?codigo=${generatedQuote.code}`
+                      );
+                    }}
+                    className="flex-1 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs py-3 rounded-xl"
+                  >
+                    🔗 Copiar Link para WhatsApp
+                  </button>
+                  <a
+                    href={`/orcamentos?codigo=${generatedQuote.code}`}
+                    className="flex-1 text-center bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs py-3 rounded-xl"
+                  >
+                    📄 Abrir Orçamento / Baixar PDF
+                  </a>
+                </div>
+              </div>
+            ) : (
+              <div className="p-5 space-y-5">
+                {/* Resumo Rápido */}
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between text-xs">
+                  <div>
+                    <p className="font-bold text-slate-800">{totalCartUnits} unidades • {Object.keys(groupedByStore).length} depósito(s)</p>
+                    <p className="text-slate-500">Entrega em {deliveryLocation.city}, {deliveryLocation.state}</p>
+                  </div>
+                  <p className="text-lg font-black text-amber-600">
+                    R$ {itemsSubtotal.toFixed(2).replace('.', ',')}
+                  </p>
+                </div>
+
+                {/* Opção A: Fechar Compra Agora */}
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsConfirmOrderModalOpen(false);
+                      if (typeof handleCheckout === 'function') handleCheckout();
+                    }}
+                    className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs py-3.5 rounded-xl shadow-xs transition-colors"
+                  >
+                    ✓ Confirmar e Finalizar Compra Agora
+                  </button>
+                </div>
+
+                {/* Divisor */}
+                <div className="relative flex py-1 items-center">
+                  <div className="flex-grow border-t border-slate-200"></div>
+                  <span className="shrink mx-3 text-[11px] font-bold uppercase text-slate-400">
+                    Ou envie para outra pessoa aprovar
+                  </span>
+                  <div className="flex-grow border-t border-slate-200"></div>
+                </div>
+
+                {/* Opção B: REGRA ORÇAMENTO */}
+                <div className="space-y-2.5 bg-slate-50 p-4 rounded-xl border border-slate-200 text-xs">
+                  <p className="font-extrabold text-slate-900">📋 Gerar Orçamento Compartilhável (PDF + Link)</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={quoteTitle}
+                      onChange={(e) => setQuoteTitle(e.target.value)}
+                      placeholder="Título (ex: Material Elétrica)"
+                      className="border border-slate-300 rounded-lg px-3 py-2 bg-white"
+                    />
+                    <input
+                      type="text"
+                      value={quoteAuthor}
+                      onChange={(e) => setQuoteAuthor(e.target.value)}
+                      placeholder="Seu nome (ex: Mestre Carlos)"
+                      className="border border-slate-300 rounded-lg px-3 py-2 bg-white"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={quoteProjectCode}
+                      onChange={(e) => setQuoteProjectCode(e.target.value)}
+                      placeholder="Código da Obra (opcional)"
+                      className="border border-slate-300 rounded-lg px-3 py-2 bg-white uppercase"
+                    />
+                    <input
+                      type="text"
+                      value={quoteNotes}
+                      onChange={(e) => setQuoteNotes(e.target.value)}
+                      placeholder="Observação para o cliente..."
+                      className="border border-slate-300 rounded-lg px-3 py-2 bg-white"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isGeneratingQuote}
+                    onClick={handleGenerateQuote}
+                    className="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs py-3 rounded-xl transition-colors"
+                  >
+                    {isGeneratingQuote ? 'Gerando código...' : 'Gerar Código e PDF do Orçamento'}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
