@@ -1,3 +1,4 @@
+import { ConstrutorLogo } from '@/components/ConstrutorLogo';
 'use client';
 
 import { useEffect, useState } from 'react';
@@ -221,6 +222,39 @@ const filteredOffers = offers.filter((offer) => {
           })}
         </div>
       </nav>
+
+      {/* Banner Principal (Hero) */}
+      <section className="max-w-7xl mx-auto px-4 pt-5 pb-2">
+        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-slate-100 via-white to-amber-50 border border-slate-200 shadow-sm p-6 sm:p-8 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
+          <div className="space-y-3 max-w-2xl z-10">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 text-[11px] font-bold uppercase tracking-wide">
+              Depósitos Locais • Entrega na Obra
+            </span>
+            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black text-slate-900 tracking-tight leading-tight">
+              TUDO PARA SUA OBRA EM UM SÓ LUGAR
+            </h1>
+            <p className="text-sm sm:text-base text-slate-600">
+              Conectamos você aos depósitos de construção mais próximos da sua região com cálculo real de frota e estoque.
+            </p>
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <span className="inline-flex items-center gap-1.5 bg-white border border-slate-200 text-slate-700 text-xs font-semibold px-3 py-1.5 rounded-lg shadow-2xs">
+                <span className="text-emerald-600 font-bold">✓</span> Entrega Rápida (Hoje)
+              </span>
+              <span className="inline-flex items-center gap-1.5 bg-white border border-slate-200 text-slate-700 text-xs font-semibold px-3 py-1.5 rounded-lg shadow-2xs">
+                <span className="text-emerald-600 font-bold">✓</span> Entrega Agendada (-30% no frete)
+              </span>
+              <span className="inline-flex items-center gap-1.5 bg-white border border-slate-200 text-slate-700 text-xs font-semibold px-3 py-1.5 rounded-lg shadow-2xs">
+                <span className="text-emerald-600 font-bold">✓</span> Frete Grátis Opcional
+              </span>
+            </div>
+          </div>
+
+          {/* Selo Visual Direito */}
+          <div className="hidden md:flex items-center gap-4 bg-slate-900 text-white p-5 rounded-2xl shadow-lg border border-slate-800 shrink-0">
+            <ConstrutorLogo />
+          </div>
+        </div>
+      </section>
 
       <main className="max-w-6xl mx-auto p-6 grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Coluna 1 e 2: Busca e Ofertas */}
@@ -469,10 +503,7 @@ const filteredOffers = offers.filter((offer) => {
       <footer className="bg-slate-950 text-slate-300 border-t border-slate-800 mt-16">
         <div className="max-w-7xl mx-auto px-4 py-12 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 text-sm">
           <div className="space-y-3">
-            <div className="flex items-center gap-2">
-              <span className="bg-amber-500 text-slate-950 font-black px-2 py-0.5 rounded text-base">C</span>
-              <span className="font-extrabold text-white text-lg tracking-tight">Construtor</span>
-            </div>
+            <ConstrutorLogo />
             <p className="text-xs text-slate-400 leading-relaxed">
               Marketplace local de materiais de construção. Conectamos sua obra aos depósitos mais próximos com cálculo real de frota, entrega rápida ou agendada e retirada na loja.
             </p>
@@ -541,6 +572,45 @@ const filteredOffers = offers.filter((offer) => {
           © 2026 Construtor Marketplace de Materiais de Construção. Todos os direitos reservados.
         </div>
       </footer>
+      {/* Barra de Navegação Inferior (Mobile) */}
+      <nav
+        aria-label="Navegação mobile"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 shadow-lg grid grid-cols-4 py-2 text-[11px] font-semibold text-slate-600"
+      >
+        <button
+          type="button"
+          onClick={() => {
+            setSelectedCategory('ALL');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          className="flex flex-col items-center justify-center gap-0.5 text-amber-600"
+        >
+          <span className="text-base">🏠</span>
+          <span>Início</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          className="flex flex-col items-center justify-center gap-0.5 hover:text-slate-900"
+        >
+          <span className="text-base">⊞</span>
+          <span>Categorias</span>
+        </button>
+        <a
+          href="/lojista"
+          className="flex flex-col items-center justify-center gap-0.5 hover:text-slate-900"
+        >
+          <span className="text-base">🏪</span>
+          <span>Lojista</span>
+        </a>
+        <a
+          href="/admin"
+          className="flex flex-col items-center justify-center gap-0.5 hover:text-slate-900"
+        >
+          <span className="text-base">⚙️</span>
+          <span>Admin</span>
+        </a>
+      </nav>
     </div>
   );
 }
