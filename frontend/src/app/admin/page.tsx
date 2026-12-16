@@ -1,280 +1,404 @@
 'use client';
 
+import React, { useEffect, useState } from 'react';
 import { ConstrutorLogo } from '@/components/ConstrutorLogo';
-import { useCallback, useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import Link from 'next/link';
 
-const API_URL = 'http://localhost:3333';
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3333';
 
-const MASTER_CATEGORIES = ['Básicos', 'Agregados', 'Hidráulica', 'Elétrica', 'Ferramentas', 'Acabamento'];
+const TEST_SUITES = [
+  { id: 'ALL', label: '▶ Rodar Todos os Testes', desc: 'Executa a bateria completa de Ponta a Ponta' },
+  { id: 'DB_HEALTH', label: '🗄️ Banco & Chaves Pix', desc: 'Verifica lojas únicas, chaves Pix e ofertas ativas' },
+  { id: 'FREIGHT_ENGINE', label: '🚚 Motor de Frete', desc: 'Valida distância, veículo ideal e cálculo de entrega' },
+  { id: 'CHECKOUT_PIX', label: '💠 Fluxo Pix & Estoque', desc: 'Cria pedido, avisa Pix, confirma no lojista e baixa estoque' },
+  { id: 'CHECKOUT_CARD', label: '💳 Maquininha Parcelada', desc: 'Testa Crédito 3x e valida campos gravados no banco' },
+];
 
-export default function AdminPage() {
-  const router = useRouter();
-  const [stores, setStores] = useState<any[]>([]);
-  const [products, setProducts] = useState<any[]>([]);
-  const [name, setName] = useState('');
-  const [category, setCategory] = useState('Básicos');
-  const [unit, setUnit] = useState('unidade');
-  const [weightKg, setWeightKg] = useState('1');
-  const [minVehicle, setMinVehicle] = useState<'MOTO' | 'UTILITY' | 'TRUCK'>('MOTO');
-  const [imageUrl, setImageUrl] = useState('');
+export default function AdminUnifiedPage() {
+  const [tab, setTab] = useState<'QA' | 'CURADORIA'>('QA');
+  const [adminUser, setAdminUser] = useState<any>(null);
 
-  const loadAdminData = useCallback(async () => {
-    const token = localStorage.getItem('construtor_token');
-    if (!token) {
-      router.push('/login');
-      return;
-    }
+  const [summary, setSummary] = useState<any>(null);
+  const [logs, setLogs] = useState<any[]>([]);
+  const [testReport, setTestReport] = useState<any>(null);
+  const [runningSuite, setRunningSuite] = useState<string>('');
+  const [logFilter, setLogFilter] = useState<string>('ALL');
+  const [copiedMsg, setCopiedMsg] = useState<string>('');
 
-    const res = await fetch(`${API_URL}/admin/overview`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-
-    if (!res.ok) {
-      router.push('/login');
-      return;
-    }
-
-    const data = await res.json();
-    setStores(data.stores || []);
-    setProducts(data.products || []);
-  }, [router]);
+  const [overview, setOverview] = useState<any>(null);
 
   useEffect(() => {
-    let active = true;
-    (async () => {
-      if (active) await loadAdminData();
-    })();
-    return () => {
-      active = false;
-    };
-  }, [loadAdminData]);
+    try {
+      const u = localStorage.getItem('construtor_user');
+      if (u) setAdminUser(JSON.parse(u));
+    } catch (_) {}
+    loadAll();
+  }, []);
 
-  const toggleApproval = async (storeId: string, approved: boolean) => {
-    const token = localStorage.getItem('construtor_token');
+  const loadAll = async () => {
+    try {
+      const [sumRes, logsRes] = await Promise.all([
+        fetch(`${API_URL}/api/admin/summary`),
+        fetch(`${API_URL}/api/admin/logs`),
+      ]);
+      if (sumRes.ok) setSummary(await sumRes.json());
+      if (logsRes.ok) setLogs(await logsRes.json());
+
+      const token = localStorage.getItem('token') || localStorage.getItem('construtor_token') || '';
+      const ovRes = await fetch(`${API_URL}/admin/overview`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (ovRes.ok) setOverview(await ovRes.json());
+    } catch (_) {}
+  };
+
+  const handleRunSuite = async (suiteId: string) => {
+    setRunningSuite(suiteId);
+    try {
+      const res = await fetch(`${API_URL}/api/admin/run-tests`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ suite: suiteId }),
+      });
+      if (res.ok) {
+        setTestReport(await res.json());
+        await loadAll();
+      }
+    } catch (_) {}
+    finally {
+      setRunningSuite('');
+    }
+  };
+
+  const handleApproveStore = async (storeId: string) => {
+    const token = localStorage.getItem('token') || localStorage.getItem('construtor_token') || '';
     await fetch(`${API_URL}/admin/stores/${storeId}/approve`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ approved }),
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
-    loadAdminData();
+    loadAll();
   };
 
-  const handleCurateProduct = async (productId: string, newCategory: string, newVehicle: string) => {
-    const token = localStorage.getItem('construtor_token');
-    await fetch(`${API_URL}/admin/products/${productId}/curate`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ category: newCategory, minVehicle: newVehicle, curated: true }),
-    });
-    loadAdminData();
+  const filteredLogs = logs.filter((l) => {
+    if (logFilter === 'ALL') return true;
+    if (logFilter === 'ERRORS') return l.status === 'ERROR';
+    return String(l.module).includes(logFilter);
+  });
+
+  const formatLogLine = (log: any) => {
+    const time = new Date(log.createdAt).toLocaleTimeString('pt-BR');
+    const meta = log.metadata ? ` | Payload: ${log.metadata}` : '';
+    return `[${time}] [${log.status}] [${log.module}] ${log.action} (${log.durationMs}ms) -> ${log.details || ''}${meta}`;
   };
 
-  const handleCreateProduct = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const token = localStorage.getItem('construtor_token');
-    await fetch(`${API_URL}/admin/products`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({
-        name,
-        category,
-        unit,
-        weightKg: Number(weightKg),
-        minVehicle,
-        imageUrl: imageUrl.trim() || null,
-      }),
-    });
-    setName('');
-    setImageUrl('');
-    loadAdminData();
+  const copyText = (text: string, label: string) => {
+    navigator.clipboard.writeText(text);
+    setCopiedMsg(label);
+    setTimeout(() => setCopiedMsg(''), 3000);
   };
 
-  const pendingProducts = products.filter((p) => p.curated === false);
-  const storeMap = Object.fromEntries(stores.map((s) => [s.id, s.name]));
+  const handleCopyFilteredLogs = () => {
+    if (filteredLogs.length === 0) return;
+    const block = '```text\n' + filteredLogs.map(formatLogLine).join('\n') + '\n```';
+    copyText(block, `✓ ${filteredLogs.length} log(s) copiados para a área de transferência!`);
+  };
+
+  const handleCopyOnlyErrors = () => {
+    const errs = logs.filter((l) => l.status === 'ERROR');
+    if (errs.length === 0) {
+      setCopiedMsg('Nenhum erro encontrado nos logs!');
+      setTimeout(() => setCopiedMsg(''), 2500);
+      return;
+    }
+    const block = '```text\n' + errs.map(formatLogLine).join('\n') + '\n```';
+    copyText(block, `✓ ${errs.length} erro(s) copiados!`);
+  };
 
   return (
-    <div className="min-h-screen bg-slate-100 text-slate-900">
-      <header className="bg-indigo-950 text-white px-6 py-4 shadow">
-        <div className="max-w-5xl mx-auto flex justify-between items-center">
-          <div>
-            <h1 className="text-xl font-bold">Administração — Construtor</h1>
-            <p className="text-xs text-indigo-300">Curadoria do catálogo mestre e aprovação de depósitos</p>
+    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
+      <header className="bg-slate-900 border-b border-slate-800">
+        <div className="max-w-6xl mx-auto px-4 py-3.5 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <a href="/">
+              <ConstrutorLogo />
+            </a>
+            <span className="text-[11px] font-black uppercase bg-amber-500 text-slate-950 px-2.5 py-0.5 rounded">
+              Administração & QA
+            </span>
           </div>
-          <Link href="/" className="bg-indigo-800 hover:bg-indigo-700 px-3 py-2 rounded text-xs font-semibold">
-            Ver Vitrine
-          </Link>
+          <div className="flex items-center gap-2 text-xs font-bold">
+            <a href="/login" className="bg-slate-800 hover:bg-slate-700 px-3 py-2 rounded-xl">
+              🔑 {adminUser ? adminUser.email : 'Login Admin'}
+            </a>
+            <a href="/pedidos-lojista" className="bg-slate-800 hover:bg-slate-700 px-3 py-2 rounded-xl">
+              🏪 Lojista
+            </a>
+            <a href="/" className="bg-amber-500 text-slate-950 px-3.5 py-2 rounded-xl font-extrabold">
+              ← Vitrine
+            </a>
+          </div>
         </div>
       </header>
 
-      <main className="max-w-5xl mx-auto p-6 space-y-8">
-        {/* Fila de Fiscalização de Produtos Novos dos Lojistas */}
-        <section className="bg-white p-5 rounded-lg border border-amber-300 shadow-xs space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="font-bold text-base text-amber-950">
-                Fiscalização de Produtos Novos ({pendingProducts.length} pendentes)
-              </h2>
-              <p className="text-xs text-slate-500">
-                Vincule à Categoria Master e valide o porte do veículo sem alterar o nome dado pelo lojista.
-              </p>
-            </div>
-          </div>
+      <main className="max-w-6xl mx-auto w-full px-4 py-8 flex-1 space-y-6">
+        <div className="flex gap-2 bg-slate-900 p-2 rounded-2xl border border-slate-800 w-fit text-xs font-extrabold">
+          <button
+            type="button"
+            onClick={() => setTab('QA')}
+            className={`px-4 py-2 rounded-xl ${tab === 'QA' ? 'bg-amber-500 text-slate-950' : 'text-slate-300'}`}
+          >
+            🧪 Testes Automatizados & Logs
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('CURADORIA')}
+            className={`px-4 py-2 rounded-xl ${tab === 'CURADORIA' ? 'bg-amber-500 text-slate-950' : 'text-slate-300'}`}
+          >
+            🏛️ Curadoria de Lojas & Catálogo
+          </button>
+        </div>
 
-          {pendingProducts.length === 0 ? (
-            <p className="text-xs text-slate-500">Nenhum produto novo aguardando curadoria no momento.</p>
-          ) : (
-            <div className="divide-y">
-              {pendingProducts.map((p) => (
-                <div key={p.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <p className="font-bold text-sm text-slate-900">{p.name}</p>
-                    <p className="text-xs text-slate-500">
-                      Criado por: <strong>{storeMap[p.createdByStoreId] || 'Depósito Parceiro'}</strong> • {p.unit} ({p.weightKg}kg)
+        {summary && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3 text-center">
+            {[
+              { label: 'Usuários', val: summary.users },
+              { label: 'Depósitos', val: summary.stores },
+              { label: 'Produtos', val: summary.products },
+              { label: 'Ofertas', val: summary.storeItems },
+              { label: 'Pedidos', val: summary.orders },
+              { label: 'Sub-Pedidos', val: summary.subOrders },
+              { label: 'Obras', val: summary.projects },
+              { label: 'Logs', val: summary.logs },
+            ].map((stat) => (
+              <div key={stat.label} className="bg-slate-900 border border-slate-800 p-3 rounded-xl">
+                <p className="text-xl font-black text-amber-400">{stat.val}</p>
+                <p className="text-[11px] text-slate-400 font-semibold">{stat.label}</p>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {tab === 'QA' && (
+          <>
+            <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl space-y-4">
+              <div>
+                <h1 className="text-lg font-black text-white">Suíte de Testes Automatizados (API + Conferência no Banco)</h1>
+                <p className="text-xs text-slate-400">
+                  Testa cada fluxo real, confere os campos no PostgreSQL e limpa os dados de teste automaticamente.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {TEST_SUITES.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    disabled={Boolean(runningSuite)}
+                    onClick={() => handleRunSuite(s.id)}
+                    className={`p-4 rounded-xl border text-left transition-all ${
+                      s.id === 'ALL'
+                        ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 border-amber-400'
+                        : 'bg-slate-950 hover:bg-slate-800 text-white border-slate-800'
+                    }`}
+                  >
+                    <p className="text-xs font-black">
+                      {runningSuite === s.id ? '⏳ Executando...' : s.label}
                     </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <select
-                      id={`cat-${p.id}`}
-                      defaultValue={MASTER_CATEGORIES.includes(p.category) ? p.category : 'Básicos'}
-                      className="border rounded px-2.5 py-1.5 text-xs bg-white font-medium"
+                    <p className={`text-[11px] mt-1 ${s.id === 'ALL' ? 'text-slate-900' : 'text-slate-400'}`}>
+                      {s.desc}
+                    </p>
+                  </button>
+                ))}
+              </div>
+
+              {testReport && (
+                <div className="pt-4 border-t border-slate-800 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span
+                      className={`inline-block text-xs font-black px-3 py-1 rounded-full ${
+                        testReport.ok ? 'bg-emerald-500/20 text-emerald-400' : 'bg-red-500/20 text-red-400'
+                      }`}
                     >
-                      {MASTER_CATEGORIES.map((cat) => (
-                        <option key={cat} value={cat}>
-                          Master: {cat}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      id={`veh-${p.id}`}
-                      defaultValue={p.minVehicle}
-                      className="border rounded px-2.5 py-1.5 text-xs bg-white font-medium"
-                    >
-                      <option value="MOTO">Moto</option>
-                      <option value="UTILITY">Utilitário</option>
-                      <option value="TRUCK">Caminhão</option>
-                    </select>
+                      {testReport.ok
+                        ? `✓ TODOS OS TESTES PASSARAM (${testReport.passedCount}/${testReport.total})`
+                        : `✕ ${testReport.failedCount} TESTE(S) FALHARAM`}
+                    </span>
+
                     <button
                       type="button"
-                      onClick={() => {
-                        const catEl = document.getElementById(`cat-${p.id}`) as HTMLSelectElement;
-                        const vehEl = document.getElementById(`veh-${p.id}`) as HTMLSelectElement;
-                        handleCurateProduct(p.id, catEl.value, vehEl.value);
-                      }}
-                      className="px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                      onClick={() =>
+                        copyText(
+                          '```json\n' + JSON.stringify(testReport.results, null, 2) + '\n```',
+                          '✓ Relatório do teste copiado!'
+                        )
+                      }
+                      className="bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold px-3 py-1.5 rounded-lg"
                     >
-                      Vincular e Aprovar
+                      📋 Copiar Resultado do Teste
                     </button>
                   </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
 
-        {/* Aprovação de Lojas */}
-        <section className="bg-white p-5 rounded-lg border shadow-xs space-y-4">
-          <h2 className="font-bold text-base">Depósitos Parceiros ({stores.length})</h2>
-          <div className="divide-y">
-            {stores.map((s) => (
-              <div key={s.id} className="py-3 flex flex-wrap justify-between items-center gap-2">
-                <div>
-                  <p className="font-bold text-sm">{s.name} <span className="text-xs font-normal text-slate-500">(CNPJ: {s.cnpj})</span></p>
-                  <p className="text-xs text-slate-500">Responsável: {s.owner.name} — {s.owner.email}</p>
-                </div>
-                <button
-                  onClick={() => toggleApproval(s.id, !s.approved)}
-                  className={`px-3 py-1.5 rounded text-xs font-bold ${
-                    s.approved ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-600 text-white'
-                  }`}
-                >
-                  {s.approved ? 'Aprovado (Clique para suspender)' : 'Aprovar Depósito'}
-                </button>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        {/* Cadastro Direto no Catálogo Mestre */}
-        <section className="bg-white p-5 rounded-lg border shadow-xs space-y-4">
-          <h2 className="font-bold text-base">Cadastrar Produto Direto no Catálogo Mestre</h2>
-          <form onSubmit={handleCreateProduct} className="grid grid-cols-1 md:grid-cols-6 gap-3">
-            <input
-              required
-              placeholder="Nome do produto"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="md:col-span-2 border rounded px-3 py-2 text-sm"
-            />
-            <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              className="border rounded px-3 py-2 text-sm bg-white"
-            >
-              {MASTER_CATEGORIES.map((cat) => (
-                <option key={cat} value={cat}>{cat}</option>
-              ))}
-            </select>
-            <input
-              required
-              placeholder="Unidade (ex: saco 50kg)"
-              value={unit}
-              onChange={(e) => setUnit(e.target.value)}
-              className="border rounded px-3 py-2 text-sm"
-            />
-            <select
-              value={minVehicle}
-              onChange={(e) => setMinVehicle(e.target.value as 'MOTO' | 'UTILITY' | 'TRUCK')}
-              className="border rounded px-3 py-2 text-sm bg-white"
-            >
-              <option value="MOTO">Moto (Leve)</option>
-              <option value="UTILITY">Utilitário (Médio)</option>
-              <option value="TRUCK">Caminhão (Pesado)</option>
-            </select>
-            <input
-              required
-              type="number"
-              step="0.1"
-              placeholder="Peso (kg)"
-              value={weightKg}
-              onChange={(e) => setWeightKg(e.target.value)}
-              className="border rounded px-3 py-2 text-sm"
-            />
-            <input
-              placeholder="URL da foto (opcional)"
-              value={imageUrl}
-              onChange={(e) => setImageUrl(e.target.value)}
-              className="md:col-span-4 border rounded px-3 py-2 text-sm"
-            />
-            <button type="submit" className="md:col-span-2 bg-indigo-700 hover:bg-indigo-800 text-white font-bold py-2 rounded text-sm">
-              Adicionar Produto
-            </button>
-          </form>
-
-          <div className="pt-3 border-t text-xs text-slate-600 space-y-2">
-            <p className="font-bold">Catálogo completo ({products.length}):</p>
-            {products.map((p) => (
-              <div key={p.id} className="flex items-center gap-3">
-                {p.imageUrl ? (
-                  <img src={p.imageUrl} alt={p.name} className="w-8 h-8 object-cover rounded border" />
-                ) : (
-                  <div className="w-8 h-8 rounded bg-slate-200 flex items-center justify-center text-[10px] text-slate-500">
-                    Sem foto
+                  <div className="space-y-2.5">
+                    {testReport.results?.map((r: any) => (
+                      <div
+                        key={r.id}
+                        className={`p-4 rounded-xl border text-xs space-y-2 ${
+                          r.passed ? 'bg-emerald-950/30 border-emerald-800/60' : 'bg-red-950/40 border-red-800'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-black text-white">
+                            {r.passed ? '✅' : '❌'} [{r.module}] {r.name}
+                          </span>
+                          <span className="text-[11px] text-slate-400">{r.durationMs} ms</span>
+                        </div>
+                        <p className={r.passed ? 'text-emerald-300' : 'text-red-300'}>{r.message}</p>
+                        {r.checkedFields && Object.keys(r.checkedFields).length > 0 && (
+                          <pre className="bg-slate-950/80 p-2.5 rounded-lg text-[11px] text-slate-300 overflow-x-auto">
+                            {JSON.stringify(r.checkedFields, null, 2)}
+                          </pre>
+                        )}
+                      </div>
+                    ))}
                   </div>
-                )}
-                <span>
-                  • <strong>{p.name}</strong> — Master: {p.category} ({p.unit}, {p.weightKg}kg, {p.minVehicle})
-                  {!p.curated && (
-                    <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold">
-                      Aguardando Curadoria
-                    </span>
-                  )}
-                </span>
+                </div>
+              )}
+            </div>
+
+            <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-black text-white">Logs de Auditoria em Tempo Real</h2>
+                  {copiedMsg && <p className="text-xs font-bold text-emerald-400 mt-1">{copiedMsg}</p>}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  {['ALL', 'ERRORS', 'CHECKOUT', 'PIX', 'LOJISTA', 'TEST'].map((f) => (
+                    <button
+                      key={f}
+                      type="button"
+                      onClick={() => setLogFilter(f)}
+                      className={`px-2.5 py-1.5 rounded-lg font-bold ${
+                        logFilter === f ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300'
+                      }`}
+                    >
+                      {f === 'ALL' ? 'Todos' : f === 'ERRORS' ? 'Apenas Erros' : f}
+                    </button>
+                  ))}
+
+                  <button
+                    type="button"
+                    onClick={handleCopyFilteredLogs}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold"
+                  >
+                    📋 Copiar Logs ({filteredLogs.length})
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleCopyOnlyErrors}
+                    className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-extrabold"
+                  >
+                    🚨 Copiar Erros
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await fetch(`${API_URL}/api/admin/logs`, { method: 'DELETE' });
+                      loadAll();
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-red-950 hover:bg-red-900 text-red-300 font-bold"
+                  >
+                    Limpar
+                  </button>
+                </div>
               </div>
-            ))}
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-800 text-slate-400">
+                      <th className="py-2 px-2">Hora</th>
+                      <th className="py-2 px-2">Módulo</th>
+                      <th className="py-2 px-2">Ação / Rota</th>
+                      <th className="py-2 px-2">Status</th>
+                      <th className="py-2 px-2">Detalhes</th>
+                      <th className="py-2 px-2 text-right">Copiar</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/70">
+                    {filteredLogs.map((log) => (
+                      <tr key={log.id} className="hover:bg-slate-800/40">
+                        <td className="py-2 px-2 text-slate-400 whitespace-nowrap">
+                          {new Date(log.createdAt).toLocaleTimeString('pt-BR')}
+                        </td>
+                        <td className="py-2 px-2 font-extrabold text-amber-400 whitespace-nowrap">{log.module}</td>
+                        <td className="py-2 px-2 font-mono text-[11px]">{log.action}</td>
+                        <td className="py-2 px-2">
+                          <span
+                            className={`px-2 py-0.5 rounded font-black text-[10px] ${
+                              log.status === 'SUCCESS'
+                                ? 'bg-emerald-500/20 text-emerald-400'
+                                : 'bg-red-500/20 text-red-400'
+                            }`}
+                          >
+                            {log.status}
+                          </span>
+                        </td>
+                        <td className="py-2 px-2 text-[11px] text-slate-300 max-w-md truncate" title={formatLogLine(log)}>
+                          {log.details} {log.metadata ? `• ${log.metadata}` : ''}
+                        </td>
+                        <td className="py-2 px-2 text-right">
+                          <button
+                            type="button"
+                            onClick={() => copyText(formatLogLine(log), '✓ Linha copiada!')}
+                            className="bg-slate-800 hover:bg-slate-700 text-slate-200 px-2 py-1 rounded text-[11px] font-bold"
+                            title="Copiar esta linha de log"
+                          >
+                            📋
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </>
+        )}
+
+        {tab === 'CURADORIA' && (
+          <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl space-y-4 text-xs">
+            <h2 className="text-base font-black text-white">Depósitos Cadastrados & Aprovação</h2>
+            {!overview?.stores ? (
+              <p className="text-slate-400">
+                Faça login em <a href="/login" className="text-amber-400 underline">/login</a> para carregar a curadoria de lojas.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {overview.stores.map((st: any) => (
+                  <div key={st.id} className="flex items-center justify-between bg-slate-950 p-3.5 rounded-xl border border-slate-800">
+                    <div>
+                      <p className="font-bold text-white">{st.name}</p>
+                      <p className="text-slate-400">CNPJ: {st.cnpj} • Pix: {st.pixKey || 'Não cadastrada'}</p>
+                    </div>
+                    {st.approved ? (
+                      <span className="text-emerald-400 font-bold">✓ Aprovada</span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleApproveStore(st.id)}
+                        className="bg-amber-500 text-slate-950 font-black px-3 py-1.5 rounded-lg"
+                      >
+                        Aprovar Loja
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
-        </section>
+        )}
       </main>
     </div>
   );

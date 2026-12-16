@@ -101,6 +101,8 @@ export async function checkoutAndAuthRoutes(app: FastifyInstance) {
         latitude,
         longitude,
         paymentMethod,
+        cardType,
+        installments,
         projectCode,
         items,
       } = request.body as any;
@@ -149,6 +151,9 @@ export async function checkoutAndAuthRoutes(app: FastifyInstance) {
       const initialStatus: SubOrderStatus =
         method === PaymentMethod.PIX_ONLINE ? SubOrderStatus.AWAITING_PAYMENT : SubOrderStatus.PENDING;
 
+      const resolvedCardType = method === PaymentMethod.CARD_DELIVERY ? (cardType === "DEBIT" ? "DEBIT" : "CREDIT") : null;
+      const resolvedInstallments = method === PaymentMethod.CARD_DELIVERY && resolvedCardType === "CREDIT" ? Math.max(1, Number(installments) || 1) : 1;
+
       const order = await prisma.order.create({
         data: {
           customerId: resolvedCustomerId,
@@ -167,6 +172,8 @@ export async function checkoutAndAuthRoutes(app: FastifyInstance) {
               vehicleTrips: g.vehicleTrips,
               fulfillmentType: g.fulfillmentType === 'PICKUP' ? 'PICKUP' : 'STORE_FLEET',
               paymentMethod: method,
+              cardType: resolvedCardType,
+              installments: resolvedInstallments,
               freightCost: g.freightCost,
               subtotal: g.itemsSubtotal,
               status: initialStatus,

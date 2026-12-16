@@ -1,233 +1,93 @@
 'use client';
 
-import { useState } from 'react';
+import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import Link from 'next/link';
+import { ConstrutorLogo } from '@/components/ConstrutorLogo';
 
-const API_URL = 'http://localhost:3333';
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3333';
 
 export default function LoginPage() {
   const router = useRouter();
-  const [isRegister, setIsRegister] = useState(false);
-  const [role, setRole] = useState<'CUSTOMER' | 'MERCHANT'>('MERCHANT');
-
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [phone, setPhone] = useState('');
-  const [password, setPassword] = useState('');
-
-  // Campos extras para cadastro de depósito
-  const [storeName, setStoreName] = useState('');
-  const [cnpj, setCnpj] = useState('');
-  const [cep, setCep] = useState('');
-  const [address, setAddress] = useState('');
+  const [email, setEmail] = useState('admin@construtor.com');
+  const [password, setPassword] = useState('Admin@2026');
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-
-    const endpoint = isRegister ? '/auth/register' : '/auth/login';
-    const payload = isRegister
-      ? {
-          name,
-          email,
-          phone,
-          password,
-          role,
-          ...(role === 'MERCHANT'
-            ? { storeData: { name: storeName, cnpj, cep, address } }
-            : {}),
-        }
-      : { email, password };
-
+    setLoading(true);
     try {
-      const res = await fetch(`${API_URL}${endpoint}`, {
+      const res = await fetch(`${API_URL}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ email, password }),
       });
-
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || 'Erro ao autenticar.');
-        return;
-      }
-
-      localStorage.setItem('construtor_token', data.token);
-      localStorage.setItem('construtor_user', JSON.stringify(data.user));
-
-      if (data.user.role === 'ADMIN') {
-        router.push('/admin');
-      } else if (data.user.role === 'MERCHANT') {
-        router.push('/lojista');
+        setError(data.error || 'Credenciais inválidas.');
       } else {
-        router.push('/');
+        localStorage.setItem('token', data.token);
+        localStorage.setItem('construtor_token', data.token);
+        localStorage.setItem('construtor_user', JSON.stringify(data.user));
+        if (data.user?.role === 'ADMIN') router.push('/admin');
+        else if (data.user?.role === 'MERCHANT') router.push('/pedidos-lojista');
+        else router.push('/checkout');
       }
-    } catch {
-      setError('Não foi possível conectar ao servidor.');
+    } catch (_) {
+      setError('Erro de conexão com o backend na porta 3333.');
+    } finally {
+      setLoading(false);
     }
   };
 
-  const fillTestMerchant = (testEmail: string) => {
-    setIsRegister(false);
-    setEmail(testEmail);
-    setPassword('123456');
-  };
-
   return (
-    <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4 text-slate-900">
-      <div className="bg-white max-w-md w-full p-6 rounded-lg shadow border border-slate-200 space-y-5">
-        <div className="flex justify-between items-center border-b pb-3">
-          <div>
-            <h1 className="text-xl font-bold text-amber-700">Construtor</h1>
-            <p className="text-xs text-slate-500">
-              {isRegister ? 'Criar nova conta' : 'Acesse sua conta'}
-            </p>
-          </div>
-          <Link href="/" className="text-xs text-slate-500 hover:underline">
-            ← Voltar à loja
-          </Link>
+    <div className="min-h-screen bg-slate-950 text-white flex flex-col items-center justify-center p-4">
+      <div className="w-full max-w-md bg-slate-900 border border-slate-800 p-8 rounded-2xl space-y-6 shadow-xl">
+        <div className="flex flex-col items-center text-center space-y-2">
+          <ConstrutorLogo />
+          <h1 className="text-lg font-black pt-2">Acesso Administrativo & Lojista</h1>
+          <p className="text-xs text-slate-400">Entre com suas credenciais para gerenciar o marketplace.</p>
         </div>
 
-        {!isRegister && (
-          <div className="bg-amber-50 border border-amber-200 p-3 rounded text-xs space-y-1.5">
-            <p className="font-semibold text-amber-900">Acesso rápido (contas de teste — senha 123456):</p>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => fillTestMerchant('deposito.norte@construtor.com')}
-                className="bg-white border border-amber-300 px-2 py-1 rounded hover:bg-amber-100"
-              >
-                Depósito Zona Norte
-              </button>
-              <button
-                type="button"
-                onClick={() => fillTestMerchant('casa.obra@construtor.com')}
-                className="bg-white border border-amber-300 px-2 py-1 rounded hover:bg-amber-100"
-              >
-                Casa & Obra Express
-              </button>
-            </div>
+        <form onSubmit={handleLogin} className="space-y-4 text-xs">
+          <div>
+            <label className="block font-bold text-slate-300 mb-1">E-mail</label>
+            <input
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white"
+            />
           </div>
-        )}
 
-        {error && (
-          <div className="bg-red-50 border border-red-200 text-red-700 p-2.5 rounded text-xs">
-            {error}
+          <div>
+            <label className="block font-bold text-slate-300 mb-1">Senha</label>
+            <input
+              type="password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white"
+            />
           </div>
-        )}
 
-        <form onSubmit={handleSubmit} className="space-y-3">
-          {isRegister && (
-            <>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setRole('CUSTOMER')}
-                  className={`flex-1 py-1.5 text-xs font-semibold rounded border ${
-                    role === 'CUSTOMER' ? 'bg-amber-600 text-white border-amber-600' : 'bg-white'
-                  }`}
-                >
-                  Sou Cliente
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRole('MERCHANT')}
-                  className={`flex-1 py-1.5 text-xs font-semibold rounded border ${
-                    role === 'MERCHANT' ? 'bg-amber-600 text-white border-amber-600' : 'bg-white'
-                  }`}
-                >
-                  Sou Depósito / Lojista
-                </button>
-              </div>
-              <input
-                required
-                placeholder="Nome completo"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                className="w-full border rounded px-3 py-2 text-sm"
-              />
-              <input
-                required
-                placeholder="WhatsApp / Telefone"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                className="w-full border rounded px-3 py-2 text-sm"
-              />
-            </>
-          )}
-
-          <input
-            required
-            type="email"
-            placeholder="E-mail"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="w-full border rounded px-3 py-2 text-sm"
-          />
-          <input
-            required
-            type="password"
-            placeholder="Senha"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="w-full border rounded px-3 py-2 text-sm"
-          />
-
-          {isRegister && role === 'MERCHANT' && (
-            <div className="pt-2 border-t space-y-2">
-              <p className="text-xs font-semibold text-slate-600">Dados do Depósito</p>
-              <input
-                required
-                placeholder="Nome Fantasia da Loja"
-                value={storeName}
-                onChange={(e) => setStoreName(e.target.value)}
-                className="w-full border rounded px-3 py-2 text-sm"
-              />
-              <input
-                required
-                placeholder="CNPJ (somente números)"
-                value={cnpj}
-                onChange={(e) => setCnpj(e.target.value)}
-                className="w-full border rounded px-3 py-2 text-sm"
-              />
-              <input
-                required
-                placeholder="CEP"
-                value={cep}
-                onChange={(e) => setCep(e.target.value)}
-                className="w-full border rounded px-3 py-2 text-sm"
-              />
-              <input
-                required
-                placeholder="Endereço completo"
-                value={address}
-                onChange={(e) => setAddress(e.target.value)}
-                className="w-full border rounded px-3 py-2 text-sm"
-              />
-            </div>
-          )}
+          {error && <p className="text-red-400 font-bold bg-red-950/50 p-2.5 rounded-lg">{error}</p>}
 
           <button
             type="submit"
-            className="w-full bg-amber-600 hover:bg-amber-700 text-white font-bold py-2 rounded text-sm"
+            disabled={loading}
+            className="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-black py-3 rounded-xl transition-colors"
           >
-            {isRegister ? 'Finalizar Cadastro' : 'Entrar'}
+            {loading ? 'Entrando...' : 'Entrar no Painel'}
           </button>
         </form>
 
-        <div className="text-center pt-2 border-t">
-          <button
-            type="button"
-            onClick={() => {
-              setIsRegister(!isRegister);
-              setError('');
-            }}
-            className="text-xs text-amber-700 font-medium hover:underline"
-          >
-            {isRegister ? 'Já tem conta? Faça login' : 'Não tem conta? Cadastre-se ou registre seu depósito'}
-          </button>
+        <div className="text-center">
+          <a href="/" className="text-xs text-slate-400 hover:text-amber-400">
+            ← Voltar para a Vitrine
+          </a>
         </div>
       </div>
     </div>
