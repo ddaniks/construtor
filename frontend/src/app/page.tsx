@@ -16,6 +16,7 @@ interface Offer {
     unit: string;
     weightKg: number;
     minVehicle: 'MOTO' | 'UTILITY' | 'TRUCK';
+    imageUrl?: string | null;
   };
   store: {
     id: string;
@@ -63,6 +64,10 @@ export default function HomePage() {
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerEmail, setCustomerEmail] = useState('');
+  const [personType, setPersonType] = useState<'PF' | 'PJ'>('PF');
+  const [customerDocument, setCustomerDocument] = useState('');
+  const [customerStateRegistration, setCustomerStateRegistration] = useState('');
+  const [acceptedTerms, setAcceptedTerms] = useState(true);
   const [deliveryAddress, setDeliveryAddress] = useState('Rua Exemplo de Obra, 150 - Cachoeirinha');
   const [deliveryCep, setDeliveryCep] = useState('02611-000');
   const [paymentMethod, setPaymentMethod] = useState<'PIX_DELIVERY' | 'CARD_DELIVERY' | 'CASH' | 'STORE_PICKUP'>('PIX_DELIVERY');
@@ -123,6 +128,8 @@ export default function HomePage() {
         customerName,
         customerEmail,
         customerPhone,
+        customerDocument,
+        customerStateRegistration: personType === 'PJ' ? customerStateRegistration : null,
         deliveryAddress,
         deliveryCep,
         latitude,
@@ -180,6 +187,13 @@ export default function HomePage() {
                 className="bg-white p-4 rounded-lg shadow-sm border border-slate-200 flex flex-col justify-between"
               >
                 <div>
+                  <div className="mb-3 h-36 w-full rounded bg-slate-100 overflow-hidden flex items-center justify-center border border-slate-100">
+                    {offer.product.imageUrl ? (
+                      <img src={offer.product.imageUrl} alt={offer.product.name} className="h-full w-full object-cover" />
+                    ) : (
+                      <span className="text-xs font-medium text-slate-400 uppercase tracking-wider">{offer.product.category}</span>
+                    )}
+                  </div>
                   <div className="flex justify-between items-start gap-2">
                     <span className="text-xs font-semibold uppercase tracking-wide text-amber-700 bg-amber-50 px-2 py-0.5 rounded">
                       {offer.product.category}
@@ -302,13 +316,44 @@ export default function HomePage() {
                 <p className="text-xs font-semibold text-slate-700">
                   Dados para entrega (pagamento direto ao lojista)
                 </p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPersonType('PF')}
+                    className={`flex-1 py-1 text-xs font-semibold rounded border ${personType === 'PF' ? 'bg-amber-600 text-white border-amber-600' : 'bg-white text-slate-700'}`}
+                  >
+                    Pessoa Física (CPF)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPersonType('PJ')}
+                    className={`flex-1 py-1 text-xs font-semibold rounded border ${personType === 'PJ' ? 'bg-amber-600 text-white border-amber-600' : 'bg-white text-slate-700'}`}
+                  >
+                    Empresa (CNPJ)
+                  </button>
+                </div>
                 <input
                   required
-                  placeholder="Seu nome"
+                  placeholder={personType === 'PF' ? 'Nome completo' : 'Razão Social / Nome da Empresa'}
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
                   className="w-full border rounded px-2.5 py-1.5 text-xs"
                 />
+                <input
+                  required
+                  placeholder={personType === 'PF' ? 'CPF (somente números)' : 'CNPJ (somente números)'}
+                  value={customerDocument}
+                  onChange={(e) => setCustomerDocument(e.target.value)}
+                  className="w-full border rounded px-2.5 py-1.5 text-xs"
+                />
+                {personType === 'PJ' && (
+                  <input
+                    placeholder="Inscrição Estadual (ou deixe em branco se Isento)"
+                    value={customerStateRegistration}
+                    onChange={(e) => setCustomerStateRegistration(e.target.value)}
+                    className="w-full border rounded px-2.5 py-1.5 text-xs"
+                  />
+                )}
                 <input
                   required
                   placeholder="WhatsApp / Telefone"
@@ -341,6 +386,16 @@ export default function HomePage() {
                   <option value="CASH">Dinheiro na Entrega</option>
                   <option value="STORE_PICKUP">Pagar na Retirada</option>
                 </select>
+                <label className="flex items-start gap-2 text-[11px] text-slate-600 pt-1">
+                  <input
+                    required
+                    type="checkbox"
+                    checked={acceptedTerms}
+                    onChange={(e) => setAcceptedTerms(e.target.checked)}
+                    className="mt-0.5"
+                  />
+                  <span>Li e aceito os Termos de Uso e Política de Privacidade (LGPD) para intermediação do pedido.</span>
+                </label>
                 <button
                   type="submit"
                   className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2 rounded text-sm"

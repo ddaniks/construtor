@@ -57,7 +57,9 @@ export default function LoginPage() {
       localStorage.setItem('construtor_token', data.token);
       localStorage.setItem('construtor_user', JSON.stringify(data.user));
 
-      if (data.user.role === 'MERCHANT' || data.user.role === 'ADMIN') {
+      if (data.user.role === 'ADMIN') {
+        router.push('/admin');
+      } else if (data.user.role === 'MERCHANT') {
         router.push('/lojista');
       } else {
         router.push('/');

@@ -15,6 +15,7 @@ export default function AdminPage() {
   const [unit, setUnit] = useState('unidade');
   const [weightKg, setWeightKg] = useState('1');
   const [minVehicle, setMinVehicle] = useState<'MOTO' | 'UTILITY' | 'TRUCK'>('MOTO');
+  const [imageUrl, setImageUrl] = useState('');
 
   const loadAdminData = async () => {
     const token = localStorage.getItem('construtor_token');
@@ -57,9 +58,17 @@ export default function AdminPage() {
     await fetch(`${API_URL}/admin/products`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ name, category, unit, weightKg: Number(weightKg), minVehicle }),
+      body: JSON.stringify({
+        name,
+        category,
+        unit,
+        weightKg: Number(weightKg),
+        minVehicle,
+        imageUrl: imageUrl.trim() || null,
+      }),
     });
     setName('');
+    setImageUrl('');
     loadAdminData();
   };
 
@@ -102,7 +111,7 @@ export default function AdminPage() {
 
         <section className="bg-white p-5 rounded-lg border shadow-sm space-y-4">
           <h2 className="font-bold text-base">Cadastrar Produto no Catálogo Mestre</h2>
-          <form onSubmit={handleCreateProduct} className="grid grid-cols-1 md:grid-cols-5 gap-3">
+          <form onSubmit={handleCreateProduct} className="grid grid-cols-1 md:grid-cols-6 gap-3">
             <input
               required
               placeholder="Nome do produto"
@@ -142,15 +151,30 @@ export default function AdminPage() {
               onChange={(e) => setWeightKg(e.target.value)}
               className="border rounded px-3 py-2 text-sm"
             />
-            <button type="submit" className="md:col-span-4 bg-indigo-700 hover:bg-indigo-800 text-white font-bold py-2 rounded text-sm">
-              Adicionar ao Catálogo Mestre
+            <input
+              placeholder="URL da foto (opcional)"
+              value={imageUrl}
+              onChange={(e) => setImageUrl(e.target.value)}
+              className="md:col-span-4 border rounded px-3 py-2 text-sm"
+            />
+            <button type="submit" className="md:col-span-2 bg-indigo-700 hover:bg-indigo-800 text-white font-bold py-2 rounded text-sm">
+              Adicionar Produto
             </button>
           </form>
 
-          <div className="pt-3 border-t text-xs text-slate-600 space-y-1">
+          <div className="pt-3 border-t text-xs text-slate-600 space-y-2">
             <p className="font-bold">Itens cadastrados ({products.length}):</p>
             {products.map((p) => (
-              <div key={p.id}>• {p.name} — {p.category} ({p.unit}, {p.weightKg}kg, porte {p.minVehicle})</div>
+              <div key={p.id} className="flex items-center gap-3">
+                {p.imageUrl ? (
+                  <img src={p.imageUrl} alt={p.name} className="w-8 h-8 object-cover rounded border" />
+                ) : (
+                  <div className="w-8 h-8 rounded bg-slate-200 flex items-center justify-center text-[10px] text-slate-500">
+                    Sem foto
+                  </div>
+                )}
+                <span>• {p.name} — {p.category} ({p.unit}, {p.weightKg}kg, porte {p.minVehicle})</span>
+              </div>
             ))}
           </div>
         </section>

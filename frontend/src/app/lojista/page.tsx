@@ -50,7 +50,7 @@ interface SubOrder {
   order: {
     deliveryAddress: string;
     deliveryCep: string;
-    customer: { name: string; phone: string; email: string };
+    customer: { name: string; phone: string; email: string; document?: string | null; stateRegistration?: string | null };
   };
 }
 
@@ -59,6 +59,14 @@ const PAYMENT_LABELS: Record<string, string> = {
   CARD_DELIVERY: 'Cartão na Maquininha',
   CASH: 'Dinheiro',
   STORE_PICKUP: 'Pagamento na Retirada',
+};
+
+const STATUS_BADGE_CLASSES: Record<string, string> = {
+  PENDING: 'bg-slate-200 text-slate-800',
+  CONFIRMED: 'bg-blue-600 text-white',
+  OUT_FOR_DELIVERY: 'bg-amber-600 text-white',
+  DELIVERED: 'bg-emerald-600 text-white',
+  CANCELED: 'bg-red-600 text-white',
 };
 
 const STATUS_LABELS: Record<string, string> = {
@@ -74,6 +82,8 @@ export default function LojistaPage() {
   const [tab, setTab] = useState<'orders' | 'catalog' | 'logistics'>('orders');
   const [store, setStore] = useState<Store | null>(null);
   const [orders, setOrders] = useState<SubOrder[]>([]);
+  const [orderSearch, setOrderSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [masterProducts, setMasterProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -189,6 +199,36 @@ export default function LojistaPage() {
     router.push('/login');
   };
 
+  const filteredOrders = orders.filter((order) => {
+    const matchesStatus = statusFilter === 'ALL' || order.status === statusFilter;
+    if (!matchesStatus) return false;
+
+    const term = orderSearch.trim().toLowerCase();
+    if (!term) return true;
+
+    const shortId = order.id.slice(0, 8).toLowerCase();
+    const fullId = order.id.toLowerCase();
+    const customerName = order.order.customer.name.toLowerCase();
+    const customerPhone = order.order.customer.phone.toLowerCase();
+    const customerDoc = (order.order.customer.document || '').toLowerCase();
+    const customerEmail = order.order.customer.email.toLowerCase();
+    const address = order.order.deliveryAddress.toLowerCase();
+    const cep = order.order.deliveryCep.toLowerCase();
+    const products = order.items.map((i) => i.productName.toLowerCase()).join(' ');
+
+    return (
+      shortId.includes(term) ||
+      fullId.includes(term) ||
+      customerName.includes(term) ||
+      customerPhone.includes(term) ||
+      customerDoc.includes(term) ||
+      customerEmail.includes(term) ||
+      address.includes(term) ||
+      cep.includes(term) ||
+      products.includes(term)
+    );
+  });
+
   if (loading) return <div className="min-h-screen flex items-center justify-center text-sm">Carregando painel...</div>;
 
   return (
@@ -252,16 +292,22 @@ export default function LojistaPage() {
                 <div key={order.id} className="bg-white p-5 rounded-lg shadow-sm border border-slate-200 space-y-4">
                   <div className="flex flex-wrap justify-between items-start gap-2 border-b pb-3">
                     <div>
-                      <span className="text-xs font-mono text-slate-400">Pedido #{order.id.slice(0, 8)}</span>
+                      <span className="inline-block mb-1.5 px-3 py-1 rounded-md bg-[#F5F5DC] border border-amber-300 text-base font-extrabold font-mono text-stone-900 shadow-xs">Pedido #{order.id.slice(0, 8)}</span>
                       <h2 className="font-bold text-base">
                         Cliente: {order.order.customer.name} ({order.order.customer.phone})
                       </h2>
+                      {order.order.customer.document && (
+                        <p className="text-xs font-medium text-slate-700">
+                          CPF/CNPJ: <span className="font-mono">{order.order.customer.document}</span>
+                          {order.order.customer.stateRegistration ? ` • IE: ${order.order.customer.stateRegistration}` : ''}
+                        </p>
+                      )}
                       <p className="text-xs text-slate-600">
                         Entrega: {order.order.deliveryAddress} — CEP {order.order.deliveryCep}
                       </p>
                     </div>
                     <div className="text-right">
-                      <span className="inline-block px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800">
+                      <span className={`inline-block px-3.5 py-1.5 rounded-full text-xs font-bold shadow-xs ${STATUS_BADGE_CLASSES[order.status] || 'bg-slate-200 text-slate-800'}`}>
                         {STATUS_LABELS[order.status]}
                       </span>
                       <p className="text-xs text-slate-500 mt-1">

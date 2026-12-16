@@ -168,6 +168,8 @@ app.post('/orders', async (request, reply) => {
     customerName,
     customerEmail,
     customerPhone,
+    customerDocument,
+    customerStateRegistration,
     deliveryAddress,
     deliveryCep,
     latitude,
@@ -178,6 +180,8 @@ app.post('/orders', async (request, reply) => {
     customerName: string;
     customerEmail: string;
     customerPhone: string;
+    customerDocument?: string;
+    customerStateRegistration?: string;
     deliveryAddress: string;
     deliveryCep: string;
     latitude: number;
@@ -196,11 +200,13 @@ app.post('/orders', async (request, reply) => {
 
   const customer = await prisma.user.upsert({
     where: { email: customerEmail },
-    update: { name: customerName, phone: customerPhone },
+    update: { name: customerName, phone: customerPhone, ...(customerDocument ? { document: customerDocument } : {}), ...(customerStateRegistration !== undefined ? { stateRegistration: customerStateRegistration } : {}) },
     create: {
       name: customerName,
       email: customerEmail,
       phone: customerPhone,
+      document: customerDocument || null,
+      stateRegistration: customerStateRegistration || null,
       passwordHash: await bcrypt.hash('cliente_rapido_123', 10),
       role: 'CUSTOMER',
     },
@@ -265,7 +271,7 @@ app.get('/my-store/orders', { preHandler: [authenticate] }, async (request, repl
         select: {
           deliveryAddress: true,
           deliveryCep: true,
-          customer: { select: { name: true, phone: true, email: true } },
+          customer: { select: { name: true, phone: true, email: true, document: true, stateRegistration: true } },
         },
       },
     },
@@ -368,13 +374,14 @@ app.post('/admin/products', { preHandler: [authenticate] }, async (request, repl
   const payload = request.user as { role: string };
   if (payload.role !== 'ADMIN') return reply.status(403).send({ error: 'Acesso negado.' });
 
-  const { name, category, unit, weightKg, minVehicle, description } = request.body as {
+  const { name, category, unit, weightKg, minVehicle, description, imageUrl } = request.body as {
     name: string;
     category: string;
     unit: string;
     weightKg: number;
     minVehicle: VehicleCategory;
     description?: string;
+    imageUrl?: string;
   };
 
   return prisma.product.create({
@@ -385,6 +392,7 @@ app.post('/admin/products', { preHandler: [authenticate] }, async (request, repl
       weightKg: Number(weightKg),
       minVehicle,
       description,
+      imageUrl: imageUrl || null,
     },
   });
 });
