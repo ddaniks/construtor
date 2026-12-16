@@ -114,6 +114,12 @@ export default function LojistaPage() {
   const [selectedProductId, setSelectedProductId] = useState('');
   const [newPrice, setNewPrice] = useState('');
   const [newStock, setNewStock] = useState('');
+  const [toastCard, setToastCard] = useState<{
+    type: 'success' | 'error';
+    title: string;
+    message: string;
+    secondsLeft: number;
+  } | null>(null);
   const [newInternalCode, setNewInternalCode] = useState('');
   const [customInternalCode, setCustomInternalCode] = useState('');
   const [storeStockSearch, setStoreStockSearch] = useState('');
@@ -150,6 +156,22 @@ export default function LojistaPage() {
     enableScheduledDelivery: false,
     scheduledDiscountPercent: 30,
   });
+
+  useEffect(() => {
+    if (!toastCard) return;
+    if (toastCard.secondsLeft <= 0) {
+      setToastCard(null);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setToastCard((prev) => (prev ? { ...prev, secondsLeft: prev.secondsLeft - 1 } : null));
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [toastCard]);
+
+  const showToast = (type: 'success' | 'error', title: string, message: string) => {
+    setToastCard({ type, title, message, secondsLeft: 5 });
+  };
 
   const loadData = useCallback(async () => {
     const token = localStorage.getItem('construtor_token');
@@ -228,7 +250,7 @@ export default function LojistaPage() {
 
   const handleInvoiceUpload = async (subOrderId: string, file: File) => {
     if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
-      alert('Por favor, envie apenas o arquivo PDF da Nota Fiscal.');
+      showToast('success', 'Estoque Atualizado', 'Por favor, envie apenas o arquivo PDF da Nota Fiscal.');
       return;
     }
 
@@ -246,17 +268,17 @@ export default function LojistaPage() {
 
       const data = await res.json();
       if (res.ok) {
-        alert(
+        showToast('success', 'Estoque Atualizado', 
           data.emailSent
             ? `Nota Fiscal anexada e enviada por e-mail para ${data.customerEmail}!`
             : `Nota Fiscal anexada com sucesso! (Para disparo automático real de e-mail para ${data.customerEmail}, configure o SMTP no .env).`
         );
         loadData();
       } else {
-        alert(data.error || 'Erro ao anexar nota fiscal.');
+        showToast('error', 'Atenção', data.error || 'Erro ao anexar nota fiscal.');
       }
     } catch {
-      alert('Erro de conexão ao enviar a nota.');
+      showToast('error', 'Atenção', 'Erro de conexão ao enviar a nota.');
     } finally {
       setUploadingOrderId(null);
     }
@@ -277,10 +299,10 @@ export default function LojistaPage() {
       if (res.ok && data.imageUrl) {
         setCustomImageUrl(data.imageUrl);
       } else {
-        alert(data.error || 'Erro ao enviar imagem.');
+        showToast('error', 'Atenção', data.error || 'Erro ao enviar imagem.');
       }
     } catch {
-      alert('Erro de conexão ao enviar imagem.');
+      showToast('error', 'Atenção', 'Erro de conexão ao enviar imagem.');
     } finally {
       setUploadingProductImage(false);
     }
@@ -330,7 +352,7 @@ export default function LojistaPage() {
       if (res.ok && data.imageUrl) {
         setItemCustomImageUrl(data.imageUrl);
       } else {
-        alert(data.error || 'Erro ao enviar imagem.');
+        showToast('error', 'Atenção', data.error || 'Erro ao enviar imagem.');
       }
     } finally {
       setUploadingItemImage(false);
@@ -339,23 +361,38 @@ export default function LojistaPage() {
 
   const handleSaveItem = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!selectedProductId) {
+      showToast('error', 'Atenção', 'Selecione um produto antes de salvar.');
+      return;
+    }
     const token = localStorage.getItem('construtor_token');
-    await fetch(`${API_URL}/my-store/items`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({
-        productId: selectedProductId,
-        price: Number(newPrice),
-        stock: Number(newStock),
-        customImageUrl: itemCustomImageUrl,
-        internalCode: newInternalCode,
-      }),
-    });
-    setNewPrice('');
-    setNewStock('');
-    setNewInternalCode('');
-    setItemCustomImageUrl(null);
-    loadData();
+    try {
+      const res = await fetch(`${API_URL}/my-store/items`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          productId: selectedProductId,
+          price: Number(newPrice),
+          stock: Number(newStock),
+          customImageUrl: itemCustomImageUrl,
+          internalCode: newInternalCode,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast('error', 'Atenção', data.error || 'Erro ao salvar item no estoque.');
+        return;
+      }
+      setNewPrice('');
+      setNewStock('');
+      setNewInternalCode('');
+      setItemCustomImageUrl(null);
+      setMasterSearchFilter('');
+      await loadData();
+      showToast('success', 'Estoque Atualizado', 'Preço e estoque salvos com sucesso!');
+    } catch {
+      showToast('error', 'Atenção', 'Erro de conexão com o servidor. Verifique se o backend está rodando.');
+    }
   };
 
   const handleSaveLogistics = async (e: React.FormEvent) => {
@@ -366,7 +403,7 @@ export default function LojistaPage() {
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify(logisticsForm),
     });
-    alert('Tarifas de frete atualizadas com sucesso!');
+    showToast('success', 'Estoque Atualizado', 'Tarifas de frete atualizadas com sucesso!');
     loadData();
   };
 
@@ -1014,6 +1051,7 @@ export default function LojistaPage() {
                           <button
                             type="button"
                             onClick={() => {
+                              setMasterSearchFilter('');
                               setSelectedProductId(item.productId);
                               setNewInternalCode(item.internalCode || '');
                               setNewPrice(String(item.price));
@@ -1262,6 +1300,52 @@ export default function LojistaPage() {
               >
                 Sim, Cancelar Pedido
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {toastCard && (
+        <div className="fixed bottom-5 right-5 z-50 max-w-sm w-full">
+          <div
+            className={`rounded-xl shadow-2xl border overflow-hidden bg-white ${
+              toastCard.type === 'success' ? 'border-emerald-300' : 'border-red-300'
+            }`}
+          >
+            <div className="p-4 flex items-start gap-3">
+              <div
+                className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 font-bold text-base ${
+                  toastCard.type === 'success'
+                    ? 'bg-emerald-100 text-emerald-700'
+                    : 'bg-red-100 text-red-600'
+                }`}
+              >
+                {toastCard.type === 'success' ? '✓' : '!'}
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="text-sm font-bold text-slate-900">{toastCard.title}</h4>
+                  <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">
+                    {toastCard.secondsLeft}s
+                  </span>
+                </div>
+                <p className="text-xs text-slate-600 mt-0.5 break-words">{toastCard.message}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setToastCard(null)}
+                aria-label="Fechar aviso"
+                className="text-slate-400 hover:text-slate-700 font-bold text-sm px-1"
+              >
+                ×
+              </button>
+            </div>
+            <div className="h-1 w-full bg-slate-100">
+              <div
+                className={`h-full transition-all duration-1000 linear ${
+                  toastCard.type === 'success' ? 'bg-emerald-500' : 'bg-red-500'
+                }`}
+                style={{ width: `${(toastCard.secondsLeft / 5) * 100}%` }}
+              />
             </div>
           </div>
         </div>

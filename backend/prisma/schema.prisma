@@ -102,6 +102,8 @@ model StoreItem {
   stock     Int      @default(0)
   active    Boolean  @default(true)
   updatedAt DateTime @updatedAt
+  customImageUrl String?
+  internalCode   String?
   store     Store    @relation(fields: [storeId], references: [id])
   product   Product  @relation(fields: [productId], references: [id])
 
@@ -126,8 +128,8 @@ model SubOrder {
   orderId         String
   storeId         String
   driverId        String?
-  vehicleCategory VehicleCategory
-  vehicleTrips    Int             @default(1) @default(MOTO)
+  vehicleCategory VehicleCategory @default(MOTO)
+  vehicleTrips    Int             @default(1)
   fulfillmentType FulfillmentType @default(STORE_FLEET)
   paymentMethod   PaymentMethod
   freightCost     Float

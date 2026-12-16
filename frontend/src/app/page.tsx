@@ -56,6 +56,18 @@ const VEHICLE_LABEL = {
 export default function HomePage() {
   const [offers, setOffers] = useState<Offer[]>([]);
   const [search, setSearch] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
+
+  const NAV_CATEGORIES = [
+    { id: 'ALL', label: 'Todos os Produtos' },
+    { id: 'Alvenaria', label: 'Alvenaria & Estrutura' },
+    { id: 'Hidráulica', label: 'Hidráulica' },
+    { id: 'Elétrica', label: 'Elétrica' },
+    { id: 'Ferramentas', label: 'Máquinas & Ferramentas' },
+    { id: 'Tintas', label: 'Tintas & Acabamento' },
+    { id: 'Pisos', label: 'Pisos & Revestimentos' },
+  ];
+
   const [cart, setCart] = useState<{ storeItemId: string; quantity: number; fulfillmentType: 'STORE_FLEET' | 'PICKUP' }[]>([]);
   const [simulation, setSimulation] = useState<{ groups: SimulationGroup[]; grandTotal: number } | null>(null);
 
@@ -154,6 +166,22 @@ export default function HomePage() {
     }
   };
 
+const filteredOffers = offers.filter((offer) => {
+    const term = (search || '').trim().toLowerCase();
+    const matchesSearch =
+      !term ||
+      offer.product.name.toLowerCase().includes(term) ||
+      offer.product.category.toLowerCase().includes(term) ||
+      offer.store.name.toLowerCase().includes(term);
+
+    const matchesCategory =
+      selectedCategory === 'ALL' ||
+      offer.product.category.toLowerCase().includes(selectedCategory.toLowerCase()) ||
+      offer.product.name.toLowerCase().includes(selectedCategory.toLowerCase());
+
+    return matchesSearch && matchesCategory;
+  });
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
       <header className="bg-amber-600 text-white px-6 py-4 shadow">
@@ -170,6 +198,29 @@ export default function HomePage() {
           </Link>
         </div>
       </header>
+
+      {/* Menu Superior de Categorias */}
+      <nav aria-label="Categorias de materiais" className="bg-slate-900 text-slate-200 border-b border-slate-800 sticky top-0 z-30 shadow-sm">
+        <div className="max-w-7xl mx-auto px-4 flex items-center gap-1.5 overflow-x-auto py-2 no-scrollbar">
+          {NAV_CATEGORIES.map((cat) => {
+            const active = selectedCategory === cat.id;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setSelectedCategory(cat.id)}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors ${
+                  active
+                    ? 'bg-amber-500 text-slate-950 shadow-sm'
+                    : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                }`}
+              >
+                {cat.label}
+              </button>
+            );
+          })}
+        </div>
+      </nav>
 
       <main className="max-w-6xl mx-auto p-6 grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Coluna 1 e 2: Busca e Ofertas */}
@@ -188,7 +239,7 @@ export default function HomePage() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {offers.map((offer) => (
+            {filteredOffers.map((offer) => (
               <div
                 key={offer.id}
                 className="bg-white p-4 rounded-lg shadow-sm border border-slate-200 flex flex-col justify-between"
@@ -414,6 +465,82 @@ export default function HomePage() {
           )}
         </aside>
       </main>
+      {/* Rodapé Institucional */}
+      <footer className="bg-slate-950 text-slate-300 border-t border-slate-800 mt-16">
+        <div className="max-w-7xl mx-auto px-4 py-12 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 text-sm">
+          <div className="space-y-3">
+            <div className="flex items-center gap-2">
+              <span className="bg-amber-500 text-slate-950 font-black px-2 py-0.5 rounded text-base">C</span>
+              <span className="font-extrabold text-white text-lg tracking-tight">Construtor</span>
+            </div>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              Marketplace local de materiais de construção. Conectamos sua obra aos depósitos mais próximos com cálculo real de frota, entrega rápida ou agendada e retirada na loja.
+            </p>
+            <p className="text-[11px] text-slate-500">
+              Operação em conformidade com a LGPD (Lei nº 13.709/2018).
+            </p>
+          </div>
+
+          <div className="space-y-2.5">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-white">Departamentos</h4>
+            <ul className="space-y-1.5 text-xs text-slate-400">
+              {NAV_CATEGORIES.filter((c) => c.id !== 'ALL').map((cat) => (
+                <li key={cat.id}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedCategory(cat.id);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    className="hover:text-amber-400 transition-colors"
+                  >
+                    {cat.label}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="space-y-2.5">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-white">Institucional & Acesso</h4>
+            <ul className="space-y-1.5 text-xs text-slate-400">
+              <li>
+                <a href="#sobre" onClick={(e) => { e.preventDefault(); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="hover:text-amber-400">
+                  Sobre Nós (About Us)
+                </a>
+              </li>
+              <li>
+                <a href="/lojista" className="hover:text-amber-400">
+                  Portal do Lojista — Venda seu Estoque
+                </a>
+              </li>
+              <li>
+                <a href="/admin" className="hover:text-amber-400">
+                  Curadoria e Administração
+                </a>
+              </li>
+              <li>
+                <span className="text-slate-500">Política de Privacidade & Termos de Uso</span>
+              </li>
+            </ul>
+          </div>
+
+          <div className="space-y-2.5">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-white">Atendimento & Fiscal</h4>
+            <ul className="space-y-1.5 text-xs text-slate-400">
+              <li>Segunda a Sábado: 07h às 18h</li>
+              <li>Suporte ao Cliente e Obras</li>
+              <li className="pt-1 text-[11px] text-slate-500 leading-relaxed">
+                Cada depósito parceiro é responsável pela emissão da Nota Fiscal (NF-e / NFC-e) referente aos itens adquiridos em sua loja.
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        <div className="border-t border-slate-900 py-4 px-4 text-center text-xs text-slate-500">
+          © 2026 Construtor Marketplace de Materiais de Construção. Todos os direitos reservados.
+        </div>
+      </footer>
     </div>
   );
 }

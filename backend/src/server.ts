@@ -405,36 +405,60 @@ app.post('/sub-orders/:id/invoice', { preHandler: [authenticate] }, async (reque
 });
 
 app.post('/my-store/items', { preHandler: [authenticate] }, async (request, reply) => {
-  const payload = request.user as { id: string };
-  const { productId, price, stock, customImageUrl, internalCode } = request.body as {
-    productId: string;
-    price: number;
-    stock: number;
-    customImageUrl?: string | null;
-    internalCode?: string | null;
-  };
+  try {
+    const payload = request.user as { id: string };
+    const { productId, price, stock, customImageUrl, internalCode } = request.body as {
+      productId: string;
+      price: number;
+      stock: number;
+      customImageUrl?: string | null;
+      internalCode?: string | null;
+    };
 
-  const store = await prisma.store.findFirst({ where: { ownerId: payload.id } });
-  if (!store) return reply.status(404).send({ error: 'Loja não encontrada.' });
+    if (!productId) {
+      return reply.status(400).send({ error: 'ID do produto não informado.' });
+    }
 
-  return prisma.storeItem.upsert({
-    where: { storeId_productId: { storeId: store.id, productId } },
-    update: {
-      price: Number(price),
-      stock: Number(stock),
-      active: true,
-      ...(customImageUrl !== undefined ? { customImageUrl: customImageUrl || null } : {}),
-      ...(internalCode !== undefined ? { internalCode: internalCode?.trim() || null } : {}),
-    },
-    create: {
-      storeId: store.id,
-      productId,
-      price: Number(price),
-      stock: Number(stock),
-      customImageUrl: customImageUrl || null,
-      internalCode: internalCode?.trim() || null,
-    },
-  });
+    const store = await prisma.store.findFirst({ where: { ownerId: payload.id } });
+    if (!store) return reply.status(404).send({ error: 'Loja não encontrada.' });
+
+    const cleanCode = internalCode && String(internalCode).trim() !== '' ? String(internalCode).trim() : null;
+    const cleanImg = customImageUrl && String(customImageUrl).trim() !== '' ? String(customImageUrl).trim() : null;
+
+    const existing = await prisma.storeItem.findFirst({
+      where: { storeId: store.id, productId },
+    });
+
+    if (existing) {
+      const updated = await prisma.storeItem.update({
+        where: { id: existing.id },
+        data: {
+          price: Number(price),
+          stock: Number(stock),
+          active: true,
+          internalCode: cleanCode,
+          ...(customImageUrl !== undefined ? { customImageUrl: cleanImg } : {}),
+        },
+      });
+      return updated;
+    }
+
+    const created = await prisma.storeItem.create({
+      data: {
+        storeId: store.id,
+        productId,
+        price: Number(price),
+        stock: Number(stock),
+        active: true,
+        internalCode: cleanCode,
+        customImageUrl: cleanImg,
+      },
+    });
+    return created;
+  } catch (err: any) {
+    console.error("ERRO AO SALVAR STORE ITEM:", err);
+    return reply.status(500).send({ error: err?.message || 'Erro interno ao salvar item.' });
+  }
 });
 
 app.patch('/my-store/logistics', { preHandler: [authenticate] }, async (request, reply) => {
