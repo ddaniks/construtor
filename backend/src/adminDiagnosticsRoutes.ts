@@ -451,3 +451,273 @@ export async function adminDiagnosticsRoutes(app: FastifyInstance) {
     });
   });
 }
+
+// ============================================================================
+// EXTENSÃO SUPER ADMIN: FINANCEIRO, RELATÓRIOS, USUÁRIOS, DEPÓSITOS & SENHAS
+// ============================================================================
+export async function adminSuperManagementRoutes(app: FastifyInstance) {
+  // 1. Relatório Financeiro Global com Filtros (Loja, Cliente, Data Início, Data Fim, Status)
+  app.get('/api/admin/financials', async (request, reply) => {
+    const q = (request.query as {
+      storeId?: string;
+      customerQuery?: string;
+      dateFrom?: string;
+      dateTo?: string;
+      status?: string;
+    }) || {};
+
+    const where: any = {};
+    if (q.storeId && q.storeId !== 'ALL') where.storeId = q.storeId;
+    if (q.status && q.status !== 'ALL') where.status = q.status;
+
+    if (q.dateFrom || q.dateTo) {
+      where.createdAt = {};
+      if (q.dateFrom) where.createdAt.gte = new Date(`${q.dateFrom}T00:00:00.000Z`);
+      if (q.dateTo) where.createdAt.lte = new Date(`${q.dateTo}T23:59:59.999Z`);
+    }
+
+    if (q.customerQuery && q.customerQuery.trim()) {
+      const term = q.customerQuery.trim();
+      where.order = {
+        OR: [
+          { customerName: { contains: term, mode: 'insensitive' } },
+          { customer: { name: { contains: term, mode: 'insensitive' } } },
+          { customer: { email: { contains: term, mode: 'insensitive' } } },
+        ],
+      };
+    }
+
+    const subOrders = await prisma.subOrder.findMany({
+      where,
+      include: {
+        store: { select: { id: true, name: true, cnpj: true, pixKey: true } },
+        items: true,
+        order: {
+          include: {
+            customer: { select: { id: true, name: true, email: true, phone: true } },
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const activeSubs = subOrders.filter((s) => s.status !== 'CANCELED');
+    const grossRevenue = activeSubs.reduce((acc, s) => acc + s.subtotal + s.freightCost, 0);
+    const productsRevenue = activeSubs.reduce((acc, s) => acc + s.subtotal, 0);
+    const freightRevenue = activeSubs.reduce((acc, s) => acc + s.freightCost, 0);
+    const confirmedRevenue = activeSubs
+      .filter((s) => ['CONFIRMED', 'OUT_FOR_DELIVERY', 'DELIVERED'].includes(s.status))
+      .reduce((acc, s) => acc + s.subtotal + s.freightCost, 0);
+    const awaitingPaymentRevenue = activeSubs
+      .filter((s) => s.status === 'AWAITING_PAYMENT')
+      .reduce((acc, s) => acc + s.subtotal + s.freightCost, 0);
+
+    // Agrupamento por loja
+    const byStoreMap = new Map<string, any>();
+    for (const s of activeSubs) {
+      const cur = byStoreMap.get(s.storeId) || {
+        storeId: s.storeId,
+        storeName: s.store?.name || 'Depósito',
+        cnpj: s.store?.cnpj || '',
+        ordersCount: 0,
+        productsTotal: 0,
+        freightTotal: 0,
+        totalSold: 0,
+      };
+      cur.ordersCount += 1;
+      cur.productsTotal += s.subtotal;
+      cur.freightTotal += s.freightCost;
+      cur.totalSold += s.subtotal + s.freightCost;
+      byStoreMap.set(s.storeId, cur);
+    }
+
+    return reply.send({
+      kpis: {
+        totalSubOrders: activeSubs.length,
+        grossRevenue,
+        productsRevenue,
+        freightRevenue,
+        confirmedRevenue,
+        awaitingPaymentRevenue,
+        averageTicket: activeSubs.length > 0 ? grossRevenue / activeSubs.length : 0,
+      },
+      byStore: Array.from(byStoreMap.values()).sort((a, b) => b.totalSold - a.totalSold),
+      subOrders,
+    });
+  });
+
+  // 2. Listar todos os Usuários com histórico de compras, lojas e total gasto
+  app.get('/api/admin/users', async (_request, reply) => {
+    const users = await prisma.user.findMany({
+      include: {
+        stores: { select: { id: true, name: true, approved: true } },
+        orders: {
+          include: {
+            subOrders: {
+              include: {
+                store: { select: { id: true, name: true } },
+                items: true,
+              },
+            },
+          },
+          orderBy: { createdAt: 'desc' },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const enriched = users.map((u) => {
+      const allSubs = u.orders.flatMap((o) => o.subOrders);
+      const validSubs = allSubs.filter((s) => s.status !== 'CANCELED');
+      const totalSpent = validSubs.reduce((acc, s) => acc + s.subtotal + s.freightCost, 0);
+      const storesBought = Array.from(new Set(validSubs.map((s) => s.store?.name).filter(Boolean)));
+      return {
+        id: u.id,
+        name: u.name,
+        email: u.email,
+        phone: u.phone,
+        document: u.document,
+        role: u.role,
+        createdAt: u.createdAt,
+        stores: u.stores,
+        ordersCount: u.orders.length,
+        totalSpent,
+        storesBought,
+        orders: u.orders,
+      };
+    });
+
+    return reply.send(enriched);
+  });
+
+  // 3. Editar dados de um Usuário (nome, e-mail, telefone, documento, papel)
+  app.patch('/api/admin/users/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const body = (request.body as any) || {};
+    try {
+      const updated = await prisma.user.update({
+        where: { id },
+        data: {
+          ...(body.name ? { name: String(body.name).trim() } : {}),
+          ...(body.email ? { email: String(body.email).trim().toLowerCase() } : {}),
+          ...(body.phone ? { phone: String(body.phone).trim() } : {}),
+          ...(body.document !== undefined ? { document: body.document || null } : {}),
+          ...(body.role ? { role: body.role } : {}),
+        },
+      });
+      return reply.send({ ok: true, user: updated });
+    } catch (err: any) {
+      return reply.status(400).send({ error: err?.message || 'Erro ao atualizar usuário.' });
+    }
+  });
+
+  // 4. Redefinir senha direta OU gerar link temporário de redefinição para envio por e-mail/WhatsApp
+  app.post('/api/admin/users/:id/reset-password', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const { newPassword, mode } = (request.body as { newPassword?: string; mode?: 'DIRECT' | 'LINK' }) || {};
+
+    const user = await prisma.user.findUnique({ where: { id } });
+    if (!user) return reply.status(404).send({ error: 'Usuário não encontrado.' });
+
+    if (mode === 'LINK') {
+      const tempPass = `Construtor@${Math.floor(1000 + Math.random() * 9000)}`;
+      const hash = await bcrypt.hash(tempPass, 10);
+      await prisma.user.update({ where: { id }, data: { passwordHash: hash } });
+
+      const resetLink = `http://localhost:3000/login?email=${encodeURIComponent(user.email)}&temp=${encodeURIComponent(tempPass)}`;
+      await prisma.auditLog.create({
+        data: {
+          module: 'ADMIN_SUPPORT',
+          action: `LINK_REDEFINICAO_SENHA (${user.email})`,
+          status: 'SUCCESS',
+          details: `Senha provisória gerada e link pronto para envio ao cliente/lojista.`,
+          metadata: JSON.stringify({ email: user.email, resetLink }),
+        },
+      });
+
+      return reply.send({
+        ok: true,
+        email: user.email,
+        tempPassword: tempPass,
+        resetLink,
+        message: `Link e senha provisória (${tempPass}) gerados para ${user.email}!`,
+      });
+    }
+
+    if (!newPassword || newPassword.length < 6) {
+      return reply.status(400).send({ error: 'Informe uma nova senha com pelo menos 6 caracteres.' });
+    }
+
+    const hash = await bcrypt.hash(newPassword, 10);
+    await prisma.user.update({ where: { id }, data: { passwordHash: hash } });
+
+    await prisma.auditLog.create({
+      data: {
+        module: 'ADMIN_SUPPORT',
+        action: `SENHA_REDEFINIDA_ADMIN (${user.email})`,
+        status: 'SUCCESS',
+        details: 'Senha alterada manualmente pelo Super Admin.',
+      },
+    });
+
+    return reply.send({ ok: true, message: `Senha de ${user.email} redefinida com sucesso!` });
+  });
+
+  // 5. Listar todos os Depósitos com vendas, pedidos e dados cadastrais completos
+  app.get('/api/admin/stores-detail', async (_request, reply) => {
+    const stores = await prisma.store.findMany({
+      include: {
+        owner: { select: { id: true, name: true, email: true, phone: true } },
+        items: true,
+        subOrders: {
+          include: {
+            items: true,
+            order: {
+              include: {
+                customer: { select: { id: true, name: true, email: true, phone: true } },
+              },
+            },
+          },
+          orderBy: { createdAt: 'desc' },
+        },
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+
+    const enriched = stores.map((st) => {
+      const validSubs = st.subOrders.filter((s) => s.status !== 'CANCELED');
+      const totalSold = validSubs.reduce((acc, s) => acc + s.subtotal + s.freightCost, 0);
+      return {
+        ...st,
+        activeOffersCount: st.items.filter((i) => i.active).length,
+        ordersCount: validSubs.length,
+        totalSold,
+      };
+    });
+
+    return reply.send(enriched);
+  });
+
+  // 6. Editar / Validar Depósito (CNPJ, Nome, Chave Pix, Aprovação, Regras)
+  app.patch('/api/admin/stores/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const body = (request.body as any) || {};
+    try {
+      const updated = await prisma.store.update({
+        where: { id },
+        data: {
+          ...(body.name ? { name: String(body.name).trim() } : {}),
+          ...(body.cnpj ? { cnpj: String(body.cnpj).trim() } : {}),
+          ...(body.address ? { address: String(body.address).trim() } : {}),
+          ...(body.cep ? { cep: String(body.cep).trim() } : {}),
+          ...(body.pixKey !== undefined ? { pixKey: body.pixKey || null } : {}),
+          ...(body.pixHolder !== undefined ? { pixHolder: body.pixHolder || null } : {}),
+          ...(body.approved !== undefined ? { approved: Boolean(body.approved) } : {}),
+        },
+      });
+      return reply.send({ ok: true, store: updated });
+    } catch (err: any) {
+      return reply.status(400).send({ error: err?.message || 'Erro ao atualizar depósito.' });
+    }
+  });
+}
