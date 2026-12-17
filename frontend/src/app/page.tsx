@@ -3,6 +3,7 @@
 import { ConstrutorLogo } from '@/components/ConstrutorLogo';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3333';
 
@@ -10,6 +11,7 @@ interface Offer {
   id: string;
   price: number;
   stock: number;
+  storeId?: string;
   customImageUrl?: string | null;
   product: {
     id: string;
@@ -18,43 +20,29 @@ interface Offer {
     unit: string;
     weightKg: number;
     minVehicle: 'MOTO' | 'UTILITY' | 'TRUCK';
+    vehicleCategory?: 'MOTO' | 'UTILITY' | 'TRUCK';
     imageUrl?: string | null;
   };
   store: {
     id: string;
     name: string;
     address: string;
+    city?: string;
     allowPickup: boolean;
   };
 }
 
-interface SimulationGroup {
-  storeId: string;
-  storeName: string;
-  distanceKm: number;
-  withinRadius: boolean;
-  fulfillmentType: 'STORE_FLEET' | 'PICKUP';
-  vehicleCategory: 'MOTO' | 'UTILITY' | 'TRUCK';
-  itemsSubtotal: number;
-  freightCost: number;
-  storeTotal: number;
-  items: {
-    storeItemId: string;
-    productName: string;
-    unit: string;
-    unitPrice: number;
-    quantity: number;
-    subtotal: number;
-  }[];
+interface CartItem {
+  offer: Offer;
+  quantity: number;
 }
 
-const VEHICLE_LABEL = {
-  MOTO: 'Moto (Leve)',
-  UTILITY: 'Utilitário (Médio)',
-  TRUCK: 'Caminhão (Pesado)',
-};
+interface GeneratedQuote {
+  code: string;
+}
 
 export default function HomePage() {
+  const router = useRouter();
   const [offers, setOffers] = useState<Offer[]>([]);
   const [search, setSearch] = useState('');
   const [deliveryLocation, setDeliveryLocation] = useState<{
@@ -62,7 +50,21 @@ export default function HomePage() {
     state: string;
     neighborhood?: string;
     cep?: string;
-  }>({ city: 'São Paulo', state: 'SP' });
+  }>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem('construtor_delivery_location');
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (parsed?.city && parsed?.state) return parsed;
+        }
+      } catch {
+        // ignore
+      }
+    }
+    return { city: 'São Paulo', state: 'SP' };
+  });
+
   const [isLocationModalOpen, setIsLocationModalOpen] = useState(false);
   const [cepInput, setCepInput] = useState('');
   const [cityInput, setCityInput] = useState('');
@@ -71,26 +73,41 @@ export default function HomePage() {
   const [cepError, setCepError] = useState('');
   const [filterByCityOnly, setFilterByCityOnly] = useState(false);
 
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem('construtor_delivery_location');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed?.city && parsed?.state) setDeliveryLocation(parsed);
-      }
-    } catch (_) {}
-  }, []);
+  const [isConfirmOrderModalOpen, setIsConfirmOrderModalOpen] = useState(false);
+  const [quoteTitle, setQuoteTitle] = useState('');
+  const [quoteAuthor, setQuoteAuthor] = useState('');
+  const [quoteNotes, setQuoteNotes] = useState('');
+  const [quoteProjectCode, setQuoteProjectCode] = useState('');
+  const [generatedQuote, setGeneratedQuote] = useState<GeneratedQuote | null>(null);
+  const [isGeneratingQuote, setIsGeneratingQuote] = useState(false);
+
+  const [deliveryMode, setDeliveryMode] = useState<'EXPRESS' | 'SCHEDULED' | 'PICKUP'>('EXPRESS');
+  const [cartItems, setCartItems] = useState<CartItem[]>([]);
+  const [sortBy, setSortBy] = useState<'relevance' | 'price_asc' | 'price_desc'>('relevance');
+  const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
+
+  const NAV_CATEGORIES = [
+    { id: 'ALL', label: 'Todos os Produtos' },
+    { id: 'Alvenaria', label: 'Alvenaria & Estrutura' },
+    { id: 'Hidráulica', label: 'Hidráulica' },
+    { id: 'Elétrica', label: 'Elétrica' },
+    { id: 'Ferramentas', label: 'Máquinas & Ferramentas' },
+    { id: 'Tintas', label: 'Tintas & Acabamento' },
+    { id: 'Pisos', label: 'Pisos & Revestimentos' },
+  ];
 
   const saveDeliveryLocation = (loc: { city: string; state: string; neighborhood?: string; cep?: string }) => {
     setDeliveryLocation(loc);
     try {
       localStorage.setItem('construtor_delivery_location', JSON.stringify(loc));
-    } catch (_) {}
+    } catch {
+      // ignore
+    }
     setIsLocationModalOpen(false);
   };
 
   const handleLookupCep = async () => {
-    const cleanCep = cepInput.replace(/D/g, '');
+    const cleanCep = cepInput.replace(/\D/g, '');
     if (cleanCep.length !== 8) {
       setCepError('Digite um CEP válido com 8 números.');
       return;
@@ -110,40 +127,46 @@ export default function HomePage() {
           cep: data.cep,
         });
       }
-    } catch (_) {
+    } catch {
       setCepError('Não foi possível consultar o CEP agora.');
     } finally {
       setIsLoadingCep(false);
     }
   };
 
-  const [isConfirmOrderModalOpen, setIsConfirmOrderModalOpen] = useState(false);
-  const [quoteTitle, setQuoteTitle] = useState('');
-  const [quoteAuthor, setQuoteAuthor] = useState('');
-  const [quoteNotes, setQuoteNotes] = useState('');
-  const [quoteProjectCode, setQuoteProjectCode] = useState('');
-  const [generatedQuote, setGeneratedQuote] = useState<any>(null);
-  const [isGeneratingQuote, setIsGeneratingQuote] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const obraParam = params.get('obra');
+        if (obraParam) setQuoteProjectCode(obraParam.toUpperCase());
+
+        if (params.get('orcamento_aprovado') === '1') {
+          const raw = localStorage.getItem('construtor_approved_quote_cart');
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed?.items) && parsed.items.length > 0) {
+              setCartItems(parsed.items as CartItem[]);
+              if (parsed.deliveryMode) {
+                setDeliveryMode(parsed.deliveryMode as 'EXPRESS' | 'SCHEDULED' | 'PICKUP');
+              }
+            }
+            localStorage.removeItem('construtor_approved_quote_cart');
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      const obraParam = params.get('obra');
-      if (obraParam) setQuoteProjectCode(obraParam.toUpperCase());
-
-      if (params.get('orcamento_aprovado') === '1') {
-        const raw = localStorage.getItem('construtor_approved_quote_cart');
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed?.items) && parsed.items.length > 0) {
-            setCartItems(parsed.items);
-            if (parsed.deliveryMode) setDeliveryMode(parsed.deliveryMode);
-          }
-          localStorage.removeItem('construtor_approved_quote_cart');
-        }
-      }
-    } catch (_) {}
-  }, []);
+    fetch(`${API_URL}/offers?search=${encodeURIComponent(search)}`)
+      .then((res) => res.json())
+      .then((data: Offer[]) => setOffers(Array.isArray(data) ? data : []))
+      .catch(console.error);
+  }, [search]);
 
   const handleGenerateQuote = async () => {
     if (cartItems.length === 0) return;
@@ -173,127 +196,16 @@ export default function HomePage() {
       });
       const data = await res.json();
       if (res.ok) {
-        setGeneratedQuote(data);
+        setGeneratedQuote(data as GeneratedQuote);
       }
-    } catch (_) {}
-    finally {
+    } catch {
+      // ignore
+    } finally {
       setIsGeneratingQuote(false);
     }
   };
 
-  const [isCartOpen, setIsCartOpen] = useState(false);
-  const [deliveryMode, setDeliveryMode] = useState<'EXPRESS' | 'SCHEDULED' | 'PICKUP'>('EXPRESS');
-  const [cartItems, setCartItems] = useState<Array<{ offer: any; quantity: number }>>([]);
-  const [sortBy, setSortBy] = useState<'relevance' | 'price_asc' | 'price_desc'>('relevance');
-  const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
-
-  const NAV_CATEGORIES = [
-    { id: 'ALL', label: 'Todos os Produtos' },
-    { id: 'Alvenaria', label: 'Alvenaria & Estrutura' },
-    { id: 'Hidráulica', label: 'Hidráulica' },
-    { id: 'Elétrica', label: 'Elétrica' },
-    { id: 'Ferramentas', label: 'Máquinas & Ferramentas' },
-    { id: 'Tintas', label: 'Tintas & Acabamento' },
-    { id: 'Pisos', label: 'Pisos & Revestimentos' },
-  ];
-
-  const [cart, setCart] = useState<{ storeItemId: string; quantity: number; fulfillmentType: 'STORE_FLEET' | 'PICKUP' }[]>([]);
-  const [simulation, setSimulation] = useState<{ groups: SimulationGroup[]; grandTotal: number } | null>(null);
-
-  // Coordenadas padrão (Cachoeirinha, SP) para simular entrega imediata
-  const [latitude, setLatitude] = useState(-23.4795);
-  const [longitude, setLongitude] = useState(-46.655);
-  const [customerName, setCustomerName] = useState('');
-  const [customerPhone, setCustomerPhone] = useState('');
-  const [customerEmail, setCustomerEmail] = useState('');
-  const [personType, setPersonType] = useState<'PF' | 'PJ'>('PF');
-  const [customerDocument, setCustomerDocument] = useState('');
-  const [customerStateRegistration, setCustomerStateRegistration] = useState('');
-  const [acceptedTerms, setAcceptedTerms] = useState(true);
-  const [deliveryAddress, setDeliveryAddress] = useState('Rua Exemplo de Obra, 150 - Cachoeirinha');
-  const [deliveryCep, setDeliveryCep] = useState('02611-000');
-  const [paymentMethod, setPaymentMethod] = useState<'PIX_DELIVERY' | 'CARD_DELIVERY' | 'CASH' | 'STORE_PICKUP'>('PIX_DELIVERY');
-  const [orderSuccess, setOrderSuccess] = useState<string | null>(null);
-
-  useEffect(() => {
-    fetch(`${API_URL}/offers?search=${encodeURIComponent(search)}`)
-      .then((res) => res.json())
-      .then(setOffers)
-      .catch(console.error);
-  }, [search]);
-
-  useEffect(() => {
-    if (cart.length === 0) {
-      setSimulation(null);
-      return;
-    }
-    fetch(`${API_URL}/cart/simulate`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ latitude, longitude, items: cart }),
-    })
-      .then((res) => res.json())
-      .then(setSimulation)
-      .catch(console.error);
-  }, [cart, latitude, longitude]);
-
-  const addToCart = (storeItemId: string) => {
-    setOrderSuccess(null);
-    setCart((prev) => {
-      const existing = prev.find((i) => i.storeItemId === storeItemId);
-      if (existing) {
-        return prev.map((i) =>
-          i.storeItemId === storeItemId ? { ...i, quantity: i.quantity + 1 } : i
-        );
-      }
-      return [...prev, { storeItemId, quantity: 1, fulfillmentType: 'STORE_FLEET' }];
-    });
-  };
-
-  const toggleStoreFulfillment = (storeId: string, type: 'STORE_FLEET' | 'PICKUP') => {
-    const storeOfferIds = offers.filter((o) => o.store.id === storeId).map((o) => o.id);
-    setCart((prev) =>
-      prev.map((item) =>
-        storeOfferIds.includes(item.storeItemId) ? { ...item, fulfillmentType: type } : item
-      )
-    );
-  };
-
-  const setStoreDeliveryMode = (_storeId: string, mode: 'EXPRESS' | 'SCHEDULED') => {
-    setDeliveryMode(mode);
-  };
-
-  const handleCheckout = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!customerName || !customerPhone || !customerEmail || cart.length === 0) return;
-
-    const res = await fetch(`${API_URL}/orders`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        customerName,
-        customerEmail,
-        customerPhone,
-        customerDocument,
-        customerStateRegistration: personType === 'PJ' ? customerStateRegistration : null,
-        deliveryAddress,
-        deliveryCep,
-        latitude,
-        longitude,
-        paymentMethod,
-        items: cart,
-      }),
-    });
-
-    if (res.ok) {
-      const created = await res.json();
-      setCart([]);
-      setSimulation(null);
-      setOrderSuccess(`Pedido #${created.id.slice(0, 8)} enviado para ${created.subOrders.length} depósito(s)!`);
-    }
-  };
-
-const filteredOffers = offers.filter((offer) => {
+  const filteredOffers = offers.filter((offer) => {
     const term = (search || '').trim().toLowerCase();
     const matchesSearch =
       !term ||
@@ -309,8 +221,7 @@ const filteredOffers = offers.filter((offer) => {
     return matchesSearch && matchesCategory;
   });
 
-
-  const handleAddOffer = (offer: any) => {
+  const handleAddOffer = (offer: Offer) => {
     setCartItems((prev) => {
       const idx = prev.findIndex((i) => i.offer.id === offer.id);
       if (idx > -1) {
@@ -321,9 +232,6 @@ const filteredOffers = offers.filter((offer) => {
       }
       return [...prev, { offer, quantity: 1 }];
     });
-    if (typeof addToCart === 'function') {
-      try { addToCart(offer); } catch (_) {}
-    }
   };
 
   const handleChangeQty = (offerId: string, delta: number) => {
@@ -344,12 +252,12 @@ const filteredOffers = offers.filter((offer) => {
   };
 
   const locationFilteredOffers = filterByCityOnly
-    ? filteredOffers.filter((offer: any) =>
+    ? filteredOffers.filter((offer) =>
         (offer.store?.city || '').toLowerCase().includes(deliveryLocation.city.toLowerCase())
       )
     : filteredOffers;
 
-  const sortedOffers = [...locationFilteredOffers].sort((a: any, b: any) => {
+  const sortedOffers = [...locationFilteredOffers].sort((a, b) => {
     const aSameCity = (a.store?.city || '').toLowerCase() === deliveryLocation.city.toLowerCase() ? 0 : 1;
     const bSameCity = (b.store?.city || '').toLowerCase() === deliveryLocation.city.toLowerCase() ? 0 : 1;
     if (aSameCity !== bSameCity) return aSameCity - bSameCity;
@@ -363,7 +271,7 @@ const filteredOffers = offers.filter((offer) => {
   const itemsSubtotal = cartItems.reduce((acc, item) => acc + Number(item.offer.price) * item.quantity, 0);
 
   // Agrupa itens por depósito (loja)
-  const groupedByStore = cartItems.reduce((acc: Record<string, { storeName: string; items: typeof cartItems }>, item) => {
+  const groupedByStore = cartItems.reduce((acc: Record<string, { storeName: string; items: CartItem[] }>, item) => {
     const storeId = item.offer.store?.id || item.offer.storeId || 'default';
     const storeName = item.offer.store?.name || 'Depósito Parceiro';
     if (!acc[storeId]) acc[storeId] = { storeName, items: [] };
@@ -377,18 +285,18 @@ const filteredOffers = offers.filter((offer) => {
       <header className="bg-gradient-to-r from-amber-600 via-orange-600 to-amber-600 text-white shadow-sm">
         <div className="hidden md:block border-b border-orange-700/50 bg-orange-700/40">
           <div className="max-w-[1440px] mx-auto px-4 py-1.5 flex items-center justify-end gap-5 text-[11px] font-semibold text-orange-100">
-            <a href="/orcamentos" className="bg-slate-950/30 hover:bg-slate-950/50 text-white px-2.5 py-0.5 rounded-md transition-colors">📋 Orçamentos & Obras</a>
-            <a href="/checkout?tab=pedidos" className="hover:text-white transition-colors">📦 Meus Pedidos</a>
+            <Link href="/orcamentos" className="bg-slate-950/30 hover:bg-slate-950/50 text-white px-2.5 py-0.5 rounded-md transition-colors">📋 Orçamentos & Obras</Link>
+            <Link href="/checkout?tab=pedidos" className="hover:text-white transition-colors">📦 Meus Pedidos</Link>
             <a href="#ofertas" className="hover:text-white transition-colors">Depósitos Parceiros</a>
-            <a href="/lojista" className="hover:text-white transition-colors">Portal do Lojista</a>
-            <a href="/admin" className="hover:text-white transition-colors">Administração</a>
+            <Link href="/lojista" className="hover:text-white transition-colors">Portal do Lojista</Link>
+            <Link href="/admin" className="hover:text-white transition-colors">Administração</Link>
           </div>
         </div>
 
         <div className="max-w-[1440px] mx-auto px-4 py-3.5 flex flex-wrap lg:flex-nowrap items-center gap-4">
-          <a href="/" className="shrink-0">
+          <Link href="/" className="shrink-0">
             <ConstrutorLogo onOrange />
-          </a>
+          </Link>
 
           <button
             type="button"
@@ -440,7 +348,6 @@ const filteredOffers = offers.filter((offer) => {
               onClick={() => {
                 const el = document.getElementById('painel-carrinho');
                 if (el) el.scrollIntoView({ behavior: 'smooth' });
-                setIsCartOpen(true);
               }}
               className="relative inline-flex items-center gap-2 bg-slate-950 hover:bg-slate-900 text-white px-4 py-2.5 rounded-xl text-xs font-bold shadow-xs transition-colors"
             >
@@ -453,13 +360,13 @@ const filteredOffers = offers.filter((offer) => {
               )}
             </button>
 
-            <a
+            <Link
               href="/lojista"
               title="Área do Lojista"
               className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-slate-950 hover:bg-slate-900 text-white shadow-xs transition-colors"
             >
               👤
-            </a>
+            </Link>
           </div>
         </div>
       </header>
@@ -543,19 +450,19 @@ const filteredOffers = offers.filter((offer) => {
               </div>
 
               <div className="flex flex-wrap items-center gap-3 text-xs">
-            <label className="inline-flex items-center gap-1.5 bg-white border border-slate-300 rounded-lg px-3 py-1.5 font-semibold text-slate-700 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={filterByCityOnly}
-                onChange={(e) => setFilterByCityOnly(e.target.checked)}
-                className="accent-amber-600 rounded"
-              />
-              <span>Apenas depósitos em {deliveryLocation.city}</span>
-            </label>
+                <label className="inline-flex items-center gap-1.5 bg-white border border-slate-300 rounded-lg px-3 py-1.5 font-semibold text-slate-700 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={filterByCityOnly}
+                    onChange={(e) => setFilterByCityOnly(e.target.checked)}
+                    className="accent-amber-600 rounded"
+                  />
+                  <span>Apenas depósitos em {deliveryLocation.city}</span>
+                </label>
                 <span className="text-slate-500 font-medium">Ordenar por:</span>
                 <select
                   value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value as any)}
+                  onChange={(e) => setSortBy(e.target.value as 'relevance' | 'price_asc' | 'price_desc')}
                   className="bg-white border border-slate-300 rounded-lg px-3 py-1.5 font-semibold text-slate-700 outline-none focus:border-amber-500"
                 >
                   <option value="relevance">Mais Relevantes</option>
@@ -568,16 +475,16 @@ const filteredOffers = offers.filter((offer) => {
             {sortedOffers.length === 0 ? (
               <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center space-y-2">
                 <p className="text-base font-bold text-slate-800">Nenhum material encontrado para este filtro.</p>
-                <p className="text-xs text-slate-500">Tente selecionar "Todos os Produtos" ou limpar a busca.</p>
+                <p className="text-xs text-slate-500">Tente selecionar &quot;Todos os Produtos&quot; ou limpar a busca.</p>
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
-                {sortedOffers.map((offer: any) => {
+                {sortedOffers.map((offer) => {
                   const imgUrl = offer.customImageUrl || offer.product?.imageUrl;
                   const vehicleLabel =
-                    offer.product?.vehicleCategory === 'TRUCK'
+                    offer.product?.vehicleCategory === 'TRUCK' || offer.product?.minVehicle === 'TRUCK'
                       ? 'Caminhão'
-                      : offer.product?.vehicleCategory === 'UTILITY'
+                      : offer.product?.vehicleCategory === 'UTILITY' || offer.product?.minVehicle === 'UTILITY'
                       ? 'Utilitário'
                       : 'Moto / Utilitário';
 
@@ -878,10 +785,10 @@ const filteredOffers = offers.filter((offer) => {
                 <a href="#ofertas" className="hover:text-amber-400">Sobre Nós (About Us)</a>
               </li>
               <li>
-                <a href="/lojista" className="hover:text-amber-400">Portal do Lojista — Venda seu Estoque</a>
+                <Link href="/lojista" className="hover:text-amber-400">Portal do Lojista — Venda seu Estoque</Link>
               </li>
               <li>
-                <a href="/admin" className="hover:text-amber-400">Curadoria e Administração</a>
+                <Link href="/admin" className="hover:text-amber-400">Curadoria e Administração</Link>
               </li>
               <li>
                 <span className="text-slate-500">Política de Privacidade & Termos de Uso</span>
@@ -933,15 +840,16 @@ const filteredOffers = offers.filter((offer) => {
           <span className="text-base">🛒</span>
           <span>Carrinho ({totalCartUnits})</span>
         </button>
-        <a href="/lojista" className="flex flex-col items-center justify-center gap-0.5 hover:text-slate-900">
+        <Link href="/lojista" className="flex flex-col items-center justify-center gap-0.5 hover:text-slate-900">
           <span className="text-base">🏪</span>
           <span>Lojista</span>
-        </a>
-        <a href="/orcamentos" className="flex flex-col items-center justify-center gap-0.5 hover:text-slate-900">
+        </Link>
+        <Link href="/orcamentos" className="flex flex-col items-center justify-center gap-0.5 hover:text-slate-900">
           <span className="text-base">📋</span>
           <span>Orçamentos</span>
-        </a>
+        </Link>
       </nav>
+
       {/* MODAL DE SELEÇÃO DE LOCALIZAÇÃO / CEP DA OBRA */}
       {isLocationModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-2xs p-4">
@@ -1057,6 +965,7 @@ const filteredOffers = offers.filter((offer) => {
           </div>
         </div>
       )}
+
       {/* MODAL DE CONFIRMAÇÃO DE COMPRA OU GERAÇÃO DE ORÇAMENTO */}
       {isConfirmOrderModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-2xs p-4">
@@ -1096,12 +1005,12 @@ const filteredOffers = offers.filter((offer) => {
                   >
                     🔗 Copiar Link para WhatsApp
                   </button>
-                  <a
+                  <Link
                     href={`/orcamentos?codigo=${generatedQuote.code}`}
                     className="flex-1 text-center bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs py-3 rounded-xl"
                   >
                     📄 Abrir Orçamento / Baixar PDF
-                  </a>
+                  </Link>
                 </div>
               </div>
             ) : (
@@ -1122,11 +1031,11 @@ const filteredOffers = offers.filter((offer) => {
                   <button
                     type="button"
                     onClick={() => {
-                      localStorage.setItem("construtor_checkout_payload", JSON.stringify({
+                      localStorage.setItem('construtor_checkout_payload', JSON.stringify({
                         items: cartItems,
                         projectCode: quoteProjectCode,
                       }));
-                      window.location.href = "/checkout";
+                      router.push('/checkout');
                     }}
                     className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs py-3.5 rounded-xl shadow-xs transition-colors"
                   >

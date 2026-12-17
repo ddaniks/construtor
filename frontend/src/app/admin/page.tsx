@@ -21,7 +21,7 @@ const money = (v: number) =>
   Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
 export default function AdminSuperDashboardPage() {
-  const [tab, setTab] = useState<'QA' | 'FINANCEIRO' | 'SUPER_ADMIN' | 'CURADORIA'>('FINANCEIRO');
+  const [tab, setTab] = useState<'QA' | 'FINANCEIRO' | 'SUPER_ADMIN' | 'CURADORIA' | 'OBRAS'>('FINANCEIRO');
   const [subAdminTab, setSubAdminTab] = useState<'USERS' | 'STORES'>('USERS');
   const [productSubTab, setProductSubTab] = useState<'CATALOG' | 'OFFERS'>('CATALOG');
   const [ordersViewMode, setOrdersViewMode] = useState<'ORDERS' | 'SUBORDERS'>('ORDERS');
@@ -97,20 +97,22 @@ export default function AdminSuperDashboardPage() {
     if (finDateTo) params.set('dateTo', finDateTo);
     if (finStatusFilter !== 'ALL') params.set('status', finStatusFilter);
 
-    const res = await fetch(`${API_URL}/api/admin/financials?${params.toString()}`);
+    const res = await fetch(`${API_URL}/api/admin/financials?${params.toString()}`, {
+      cache: 'no-store',
+    });
     if (res.ok) setFinData(await res.json());
   };
 
   const loadAll = async () => {
     try {
       const [sumRes, logsRes, usersRes, storesRes, prodRes, ordRes, projRes] = await Promise.all([
-        fetch(`${API_URL}/api/admin/summary`),
-        fetch(`${API_URL}/api/admin/logs`),
-        fetch(`${API_URL}/api/admin/users`),
-        fetch(`${API_URL}/api/admin/stores-detail`),
-        fetch(`${API_URL}/api/admin/products`),
-        fetch(`${API_URL}/api/admin/orders`),
-        fetch(`${API_URL}/api/admin/projects`),
+        fetch(`${API_URL}/api/admin/summary`, { cache: 'no-store' }),
+        fetch(`${API_URL}/api/admin/logs`, { cache: 'no-store' }),
+        fetch(`${API_URL}/api/admin/users`, { cache: 'no-store' }),
+        fetch(`${API_URL}/api/admin/stores-detail`, { cache: 'no-store' }),
+        fetch(`${API_URL}/api/admin/products`, { cache: 'no-store' }),
+        fetch(`${API_URL}/api/admin/orders`, { cache: 'no-store' }),
+        fetch(`${API_URL}/api/admin/projects`, { cache: 'no-store' }),
       ]);
       if (sumRes.ok) setSummary(await sumRes.json());
       if (logsRes.ok) setLogs(await logsRes.json());
@@ -257,6 +259,23 @@ export default function AdminSuperDashboardPage() {
     );
   });
 
+  const filteredProducts = productsList.filter((p) => {
+    if (!productSearch.trim()) return true;
+    const q = productSearch.toLowerCase();
+    return (
+      p.name?.toLowerCase().includes(q) ||
+      p.category?.toLowerCase().includes(q) ||
+      p.unit?.toLowerCase().includes(q)
+    );
+  });
+
+  const allOffers = storesList.flatMap((st: any) =>
+    (st.items || st.storeItems || []).map((item: any) => ({
+      ...item,
+      store: st,
+    }))
+  );
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
       <style jsx global>{`
@@ -304,11 +323,11 @@ export default function AdminSuperDashboardPage() {
             {[
               { label: 'Usuários', val: summary.users, click: () => { setTab('SUPER_ADMIN'); setSubAdminTab('USERS'); } },
               { label: 'Depósitos', val: summary.stores, click: () => { setTab('SUPER_ADMIN'); setSubAdminTab('STORES'); } },
-              { label: 'Produtos', val: summary.products, click: () => setTab('CURADORIA') },
-              { label: 'Ofertas', val: summary.storeItems, click: () => setTab('CURADORIA') },
-              { label: 'Pedidos', val: summary.orders, click: () => setTab('FINANCEIRO') },
-              { label: 'Sub-Pedidos', val: summary.subOrders, click: () => setTab('FINANCEIRO') },
-              { label: 'Obras', val: summary.projects, click: () => window.location.assign('/orcamentos') },
+              { label: 'Produtos', val: summary.products, click: () => { setTab('CURADORIA'); setProductSubTab('CATALOG'); } },
+              { label: 'Ofertas', val: summary.storeItems, click: () => { setTab('CURADORIA'); setProductSubTab('OFFERS'); } },
+              { label: 'Pedidos', val: summary.orders, click: () => { setTab('FINANCEIRO'); setOrdersViewMode('ORDERS'); } },
+              { label: 'Sub-Pedidos', val: summary.subOrders, click: () => { setTab('FINANCEIRO'); setOrdersViewMode('SUBORDERS'); } },
+              { label: 'Obras', val: summary.projects, click: () => setTab('OBRAS') },
               { label: 'Logs', val: summary.logs, click: () => setTab('QA') },
             ].map((stat) => (
               <button
@@ -325,14 +344,14 @@ export default function AdminSuperDashboardPage() {
           </div>
         )}
 
-        {/* Navegação principal entre as 4 áreas */}
+        {/* Navegação principal entre as áreas */}
         <div className="flex flex-wrap gap-2 bg-slate-900 p-2 rounded-2xl border border-slate-800 w-fit text-xs font-extrabold no-print">
           <button
             type="button"
             onClick={() => setTab('FINANCEIRO')}
             className={`px-4 py-2.5 rounded-xl ${tab === 'FINANCEIRO' ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:bg-slate-800'}`}
           >
-            💰 Financeiro & Relatórios PDF
+            💰 Financeiro & Pedidos
           </button>
           <button
             type="button"
@@ -353,12 +372,19 @@ export default function AdminSuperDashboardPage() {
             onClick={() => setTab('CURADORIA')}
             className={`px-4 py-2.5 rounded-xl ${tab === 'CURADORIA' ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:bg-slate-800'}`}
           >
-            🏛️ Curadoria de Lojas & Catálogo
+            🏛️ Catálogo, Ofertas & Lojas
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('OBRAS')}
+            className={`px-4 py-2.5 rounded-xl ${tab === 'OBRAS' ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:bg-slate-800'}`}
+          >
+            🏗️ Obras ({projectsList.length})
           </button>
         </div>
 
         {/* ===================================================================== */}
-        {/* ABA 1: FINANCEIRO, FATURAMENTO, FILTROS & RELATÓRIO PDF               */}
+        {/* ABA 1: FINANCEIRO, PEDIDOS, FILTROS & RELATÓRIO PDF                 */}
         {/* ===================================================================== */}
         {tab === 'FINANCEIRO' && (
           <div className="space-y-6">
@@ -370,13 +396,33 @@ export default function AdminSuperDashboardPage() {
                     Acompanhe todo o volume transacionado no marketplace, filtre por loja, cliente ou período e exporte em PDF.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="no-print bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black px-4 py-2.5 rounded-xl shadow"
-                >
-                  📄 Gerar / Salvar Relatório PDF
-                </button>
+                <div className="flex items-center gap-2 no-print">
+                  <button
+                    type="button"
+                    onClick={() => setOrdersViewMode('ORDERS')}
+                    className={`px-3 py-2 rounded-xl text-xs font-black ${
+                      ordersViewMode === 'ORDERS' ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300'
+                    }`}
+                  >
+                    📦 Pedidos ({parentOrders.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOrdersViewMode('SUBORDERS')}
+                    className={`px-3 py-2 rounded-xl text-xs font-black ${
+                      ordersViewMode === 'SUBORDERS' ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300'
+                    }`}
+                  >
+                    🧾 Sub-Pedidos ({finData?.subOrders?.length || 0})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black px-4 py-2.5 rounded-xl shadow"
+                  >
+                    📄 Gerar / Salvar Relatório PDF
+                  </button>
+                </div>
               </div>
 
               <div className="flex flex-wrap items-end gap-2.5 text-xs no-print">
@@ -536,9 +582,47 @@ export default function AdminSuperDashboardPage() {
                 </div>
               )}
 
+              {ordersViewMode === 'ORDERS' && parentOrders.length > 0 && (
+                <div className="space-y-2">
+                  <h2 className="text-xs font-black uppercase text-slate-400">
+                    Pedidos Principais ({parentOrders.length})
+                  </h2>
+                  <div className="space-y-2">
+                    {parentOrders.map((ord: any) => (
+                      <div
+                        key={ord.id}
+                        className="bg-slate-950 border border-slate-800 p-3.5 rounded-xl flex flex-wrap items-center justify-between gap-3 text-xs"
+                      >
+                        <div>
+                          <p className="font-black text-white">
+                            Pedido #{String(ord.id).slice(0, 8)} • {ord.customerName || ord.customer?.name || 'Cliente'}
+                          </p>
+                          <p className="text-slate-400">
+                            {ord.createdAt ? new Date(ord.createdAt).toLocaleString('pt-BR') : ''} •{' '}
+                            {ord.subOrders?.length || 0} depósito(s)
+                          </p>
+                        </div>
+                        <div className="text-right">
+                          <p className="font-black text-emerald-400">{money(ord.totalAmount)}</p>
+                          {ord.subOrders?.[0] && (
+                            <button
+                              type="button"
+                              onClick={() => setSelectedOrderModal({ ...ord.subOrders[0], order: ord })}
+                              className="text-[11px] text-amber-400 hover:underline font-bold mt-0.5"
+                            >
+                              Ver detalhes ↗
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="space-y-2">
                 <h2 className="text-xs font-black uppercase text-slate-400">
-                  Pedidos Registrados (clique em um pedido para abrir os detalhes completos)
+                  Sub-Pedidos Registrados (clique em um pedido para abrir os detalhes completos)
                 </h2>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs border-collapse">
@@ -1240,44 +1324,163 @@ export default function AdminSuperDashboardPage() {
         )}
 
         {/* ===================================================================== */}
-        {/* ABA 4: CURADORIA DE LOJAS & CATÁLOGO                                  */}
+        {/* ABA 4: CATÁLOGO, OFERTAS & CURADORIA DE LOJAS                         */}
         {/* ===================================================================== */}
         {tab === 'CURADORIA' && (
-          <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl space-y-4 text-xs">
-            <h2 className="text-base font-black text-white">Curadoria Rápida de Lojas</h2>
-            <div className="space-y-2">
-              {storesList.map((st: any) => (
-                <div
-                  key={st.id}
-                  className="flex items-center justify-between bg-slate-950 p-3.5 rounded-xl border border-slate-800"
+          <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl space-y-5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setProductSubTab('CATALOG')}
+                  className={`px-3.5 py-2 rounded-xl font-black ${
+                    productSubTab === 'CATALOG' ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300'
+                  }`}
                 >
-                  <div>
-                    <p className="font-bold text-white">{st.name}</p>
-                    <p className="text-slate-400">
-                      CNPJ: {st.cnpj} • Pix: {st.pixKey || 'Não cadastrada'}
-                    </p>
-                  </div>
-                  {st.approved ? (
-                    <span className="text-emerald-400 font-bold">✓ Aprovada</span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await fetch(`${API_URL}/api/admin/stores/${st.id}`, {
-                          method: 'PATCH',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({ approved: true }),
-                        });
-                        loadAll();
-                      }}
-                      className="bg-amber-500 text-slate-950 font-black px-3 py-1.5 rounded-lg"
-                    >
-                      Aprovar Loja
-                    </button>
-                  )}
-                </div>
-              ))}
+                  📦 Produtos do Catálogo ({productsList.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setProductSubTab('OFFERS')}
+                  className={`px-3.5 py-2 rounded-xl font-black ${
+                    productSubTab === 'OFFERS' ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300'
+                  }`}
+                >
+                  🏷️ Ofertas & Curadoria de Lojas ({storesList.length})
+                </button>
+              </div>
+
+              {productSubTab === 'CATALOG' && (
+                <input
+                  type="text"
+                  placeholder="Buscar produto ou categoria..."
+                  value={productSearch}
+                  onChange={(e) => setProductSearch(e.target.value)}
+                  className="bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white w-64"
+                />
+              )}
             </div>
+
+            {productSubTab === 'CATALOG' ? (
+              <div className="space-y-2 max-h-[540px] overflow-y-auto">
+                {filteredProducts.length === 0 ? (
+                  <p className="text-slate-400 text-center py-8">Nenhum produto encontrado.</p>
+                ) : (
+                  filteredProducts.map((prod: any) => (
+                    <div
+                      key={prod.id}
+                      onClick={() => setEditingProduct(prod)}
+                      className={`flex items-center justify-between bg-slate-950 p-3.5 rounded-xl border cursor-pointer ${
+                        editingProduct?.id === prod.id ? 'border-amber-500' : 'border-slate-800 hover:border-slate-700'
+                      }`}
+                    >
+                      <div>
+                        <p className="font-bold text-white">{prod.name || `Produto #${prod.id}`}</p>
+                        <p className="text-slate-400">
+                          {prod.category || 'Sem categoria'} • Unidade: {prod.unit || 'un'}
+                        </p>
+                      </div>
+                      <span className="text-amber-400 font-bold">
+                        {prod.weightKg ? `${prod.weightKg} kg` : prod.id}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {allOffers.length > 0 && (
+                  <div className="space-y-2">
+                    <h3 className="font-black text-amber-400">Ofertas Ativas nos Depósitos ({allOffers.length})</h3>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-64 overflow-y-auto">
+                      {allOffers.map((off: any, idx: number) => (
+                        <div key={off.id || idx} className="bg-slate-950 p-3 rounded-xl border border-slate-800 flex items-center justify-between">
+                          <div>
+                            <p className="font-bold text-white">{off.product?.name || off.name || 'Oferta'}</p>
+                            <p className="text-slate-400">{off.store?.name} • Estoque: {off.stock ?? '-'}</p>
+                          </div>
+                          <span className="font-black text-emerald-400">{money(off.price)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  <h3 className="font-black text-white">Curadoria Rápida de Lojas</h3>
+                  {storesList.map((st: any) => (
+                    <div
+                      key={st.id}
+                      className="flex items-center justify-between bg-slate-950 p-3.5 rounded-xl border border-slate-800"
+                    >
+                      <div>
+                        <p className="font-bold text-white">{st.name}</p>
+                        <p className="text-slate-400">
+                          CNPJ: {st.cnpj} • Pix: {st.pixKey || 'Não cadastrada'}
+                        </p>
+                      </div>
+                      {st.approved ? (
+                        <span className="text-emerald-400 font-bold">✓ Aprovada</span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await fetch(`${API_URL}/api/admin/stores/${st.id}`, {
+                              method: 'PATCH',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ approved: true }),
+                            });
+                            loadAll();
+                          }}
+                          className="bg-amber-500 text-slate-950 font-black px-3 py-1.5 rounded-lg"
+                        >
+                          Aprovar Loja
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ===================================================================== */}
+        {/* ABA 5: OBRAS (DENTRO DO PAINEL ADMIN)                                 */}
+        {/* ===================================================================== */}
+        {tab === 'OBRAS' && (
+          <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl space-y-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-black text-white">Obras Cadastradas ({projectsList.length})</h2>
+                <p className="text-slate-400">Acompanhe as obras sem sair do painel administrativo.</p>
+              </div>
+              <a
+                href="/orcamentos"
+                className="bg-slate-800 hover:bg-slate-700 text-amber-400 font-bold px-3.5 py-2 rounded-xl"
+              >
+                Abrir Orçamentos & Diário ↗
+              </a>
+            </div>
+
+            {projectsList.length === 0 ? (
+              <p className="text-slate-400 py-8 text-center">Nenhuma obra encontrada.</p>
+            ) : (
+              <div className="space-y-2">
+                {projectsList.map((proj: any) => (
+                  <div
+                    key={proj.id}
+                    className="flex items-center justify-between bg-slate-950 p-3.5 rounded-xl border border-slate-800"
+                  >
+                    <div>
+                      <p className="font-bold text-white">{proj.name || proj.title || `Obra #${proj.id}`}</p>
+                      <p className="text-slate-400">{proj.status || proj.address || 'Em acompanhamento'}</p>
+                    </div>
+                    <span className="text-amber-400 font-bold">#{String(proj.id).slice(0, 8)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </main>
